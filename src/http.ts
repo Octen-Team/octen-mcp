@@ -360,6 +360,9 @@ const RETRYABLE_CODES = new Set(
     ? [...RETRYABLE_PRE_SEND, ...RETRYABLE_AMBIGUOUS]
     : []
 );
+// A write may only be resent when it cannot have reached the API: a second
+// create after an ambiguous reset can leave two billed monitors.
+const RETRYABLE_WRITE_CODES = new Set(envFlagDefaultOn("OCTEN_RETRY") ? RETRYABLE_PRE_SEND : []);
 
 /** Pull the useful diagnosis out of a `fetch` rejection. */
 function describeError(e: unknown): { code: string; detail: string } {
@@ -694,8 +697,22 @@ export function missingKeyMessage(ctx?: HandlerContext): string {
       "and add it to your MCP client config (see README).";
 }
 
-/** Thrown by {@link postJson}; `message` is already formatted for the LLM. */
-export class OctenHttpError extends Error {}
+/**
+ * Thrown by {@link requestJson}; `message` is already formatted for the LLM.
+ * `uncertain` is set when a write failed after it may have reached the API.
+ */
+export class OctenHttpError extends Error {
+  constructor(message: string, readonly uncertain = false) {
+    super(message);
+  }
+}
+
+export interface RequestJsonOptions extends Omit<PostJsonOptions, "body"> {
+  method: "GET" | "POST" | "PATCH" | "DELETE";
+  query?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+  retry: "read" | "write";
+}
 
 const API_BASE = process.env.OCTEN_API_URL ?? "https://api.octen.ai";
 
@@ -708,17 +725,32 @@ const API_BASE = process.env.OCTEN_API_URL ?? "https://api.octen.ai";
  * and carries the correlation id.
  */
 export function postJson(opts: PostJsonOptions): Promise<Response> {
-  // One trace context per logical call, retry included.
-  return connectTrace.run({ attempts: 0, established: 0, startedAt: 0 }, () => postJsonInner(opts));
+  return requestJson({ ...opts, method: "POST", retry: "read" });
 }
 
-async function postJsonInner(opts: PostJsonOptions): Promise<Response> {
-  const { path, body, label, timeoutSec, defaultTimeoutSec, canRaiseTimeout = true, apiKey, forward } = opts;
+/** Call the Octen API with any method; `retry` decides which failures get one more attempt. */
+export function requestJson(opts: RequestJsonOptions): Promise<Response> {
+  // One trace context per logical call, retry included.
+  return connectTrace.run({ attempts: 0, established: 0, startedAt: 0 }, () => requestJsonInner(opts));
+}
+
+function withQuery(path: string, query?: RequestJsonOptions["query"]): string {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) params.append(k, String(v));
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
+  const { path: basePath, body, label, timeoutSec, defaultTimeoutSec, canRaiseTimeout = true, apiKey, forward } = opts;
+  const path = withQuery(basePath, opts.query);
+  const write = opts.retry === "write";
+  const retryable = write ? RETRYABLE_WRITE_CODES : RETRYABLE_CODES;
   const effectiveTimeoutSec = timeoutSec ?? defaultTimeoutSec;
   // One correlation id for the whole logical call, retry included, so a support
   // ticket maps to every attempt in the server logs.
   const requestId = randomUUID();
-  const payload = JSON.stringify(body);
+  const payload = body === undefined ? undefined : JSON.stringify(body);
 
   let lastDetail = "";
   // ONE deadline for the whole call, created before the loop so the retry
@@ -739,12 +771,12 @@ async function postJsonInner(opts: PostJsonOptions): Promise<Response> {
       // Keeping the global `Response` as this module's currency means callers
       // and `bodyReadFailure` need no undici types in their signatures.
       const resp = (await fetchImpl(`${API_BASE}${path}`, {
-        method: "POST",
+        method: opts.method,
         headers: {
           // Spread first so a caller cannot overwrite anything below by sending
           // its own copy of that header: later keys win in an object literal.
           ...forward,
-          "Content-Type": "application/json",
+          ...(payload === undefined ? {} : { "Content-Type": "application/json" }),
           "x-api-key": apiKey,
           "x-request-id": requestId,
           // Marks the call as arriving through this server rather than straight
@@ -793,7 +825,8 @@ async function postJsonInner(opts: PostJsonOptions): Promise<Response> {
           // ceiling in both cases, which is the actionable part.
           (timeoutSec === undefined && canRaiseTimeout
             ? " — pass `timeout` to raise this ceiling."
-            : "")
+            : ""),
+          write,
         );
       }
 
@@ -806,7 +839,7 @@ async function postJsonInner(opts: PostJsonOptions): Promise<Response> {
         { path, attempt, elapsed_ms: elapsed, socket: socketKind(), code, detail, request_id: requestId },
         `${path} attempt=${attempt} FAILED after ${elapsed}ms socket=${socketKind()} ${detail} request_id=${requestId}`);
 
-      if (attempt === 1 && RETRYABLE_CODES.has(code)) {
+      if (attempt === 1 && retryable.has(code)) {
         // Only retry if the shared deadline can still accommodate one. Sleeping
         // into an already-expired budget would abort the second attempt
         // instantly and report a generic timeout in place of the specific
@@ -827,7 +860,8 @@ async function postJsonInner(opts: PostJsonOptions): Promise<Response> {
           ? proxyConfigured
             ? " — a proxy is configured in the environment and was used; check it allows api.octen.ai."
             : " — could not establish a connection. If this machine requires an HTTP proxy, set HTTPS_PROXY."
-          : "")
+          : ""),
+        write && !RETRYABLE_PRE_SEND.includes(code),
       );
     }
   }

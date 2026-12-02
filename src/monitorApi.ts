@@ -107,10 +107,25 @@ export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorR
       : { ok: false, text };
   }
 
+  // After a write, a redirect, a 5xx or an answer that is not Octen's says nothing about whether it was applied.
+  const ambiguous = req.write && (
+    (resp.status >= 300 && resp.status < 400) || resp.status >= 500 || !isOctenEnvelope(data));
+  const failure = envelopeFailure(req, resp, data);
+  if (failure && ambiguous) {
+    return {
+      ok: false, uncertain: true, code: failure.code,
+      text: `${failure.text}. The request may already have taken effect; do not send it again blindly. ` +
+        (req.check ?? "Check the current state with monitor_get or monitor_list first."),
+    };
+  }
+  if (failure) return { ok: false, ...failure };
+  return { ok: true, data: stripSecrets(data?.data), requestId: data?.request_id };
+}
+
+function envelopeFailure(req: MonitorRequest, resp: Response, data: any): { text: string; code?: number } | null {
   if (isOctenEnvelope(data) && typeof data.code === "number" && data.code !== 0) {
     const hint = MONITOR_HINTS[data.code];
     return {
-      ok: false,
       code: data.code,
       text: `${req.label}: code=${data.code} msg=${data.msg ?? data.message ?? "(no msg)"}` +
         (data.request_id ? ` request_id=${data.request_id}` : "") +
@@ -119,7 +134,5 @@ export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorR
   }
 
   const outage = nonEnvelopeFailure(req.label, resp, data);
-  if (outage) return { ok: false, text: outage };
-
-  return { ok: true, data: stripSecrets(data?.data), requestId: data?.request_id };
+  return outage ? { text: outage } : null;
 }

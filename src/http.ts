@@ -792,6 +792,8 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
           "accept-encoding": "gzip, deflate, br",
         },
         body: payload,
+        // A followed 307/308 would send the write a second time.
+        redirect: write ? "manual" : undefined,
         signal: deadline,
         dispatcher,
       })) as unknown as Response;

@@ -82,7 +82,7 @@ export function issueToken(p: {
 
 export function verifyToken(p: {
   secret: Buffer; token: string; tool: string; args: Record<string, unknown>; apiKey: string; now?: number;
-}): { ok: true; fingerprint: string } | { ok: false; reason: "malformed" | "signature" | "expired" | "mismatch" } {
+}): { ok: true; fingerprint: string; issuedAt: number } | { ok: false; reason: "malformed" | "signature" | "expired" | "mismatch" } {
   const buf = /^[A-Za-z0-9_-]+$/.test(p.token) ? Buffer.from(p.token, "base64url") : Buffer.alloc(0);
   if (buf.length !== TOKEN_BYTES || buf.readUInt8(0) !== VERSION) return { ok: false, reason: "malformed" };
   const exp = buf.readUInt32BE(1);
@@ -92,5 +92,5 @@ export function verifyToken(p: {
     return { ok: false, reason: "mismatch" };
   }
   if (Math.floor((p.now ?? Date.now()) / 1000) > exp) return { ok: false, reason: "expired" };
-  return { ok: true, fingerprint: fp };
+  return { ok: true, fingerprint: fp, issuedAt: (exp - LIFETIME_SEC) * 1000 };
 }

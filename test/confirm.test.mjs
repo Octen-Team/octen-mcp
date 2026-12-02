@@ -15,7 +15,10 @@ const verify = (over = {}, token) =>
 
 test("a token verifies with the same inputs and returns its fingerprint", () => {
   const { token } = issueToken(base);
-  assert.deepEqual(verify({}, token), { ok: true, fingerprint: "0123456789abcdef" });
+  const v = verify({}, token);
+  assert.equal(v.ok, true);
+  assert.equal(v.fingerprint, "0123456789abcdef");
+  assert.equal(v.issuedAt, base.now);
 });
 
 test("key order does not matter", () => {

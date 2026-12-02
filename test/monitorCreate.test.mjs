@@ -52,7 +52,7 @@ test("the preview reads every page, writes nothing, and lists matching monitors"
   assert.ok(text.startsWith("Not created yet."));
   assert.match(text, /mon_dup/);
   assert.doesNotMatch(text, /mon_a\b.*matches/);
-  assert.match(text, /2 of 30 monitors in use/);
+  assert.match(text, /2 monitors in use \(the documented limit is 30 per account\)/);
   assert.match(text, /first run starts right away/i);
   assert.match(text, /\$0\.06/);
   assert.match(text, /confirm_token: \S+/);
@@ -65,11 +65,13 @@ test("page URLs match regardless of scheme, host case and a trailing slash", asy
   assert.match(textOf(out), /mon_p/);
 });
 
-test("an account at 30 monitors gets no token", async () => {
-  api({ pages: [Array.from({ length: 30 }, (_, i) => mon(`mon_${i}`, { query: `q${i}` }))] });
+test("at or over the documented 30 the preview warns but leaves the decision to the API", async () => {
+  // Observed 2026-12-02: the shared production account held 34 active monitors, so 30 is not a hard cap there.
+  api({ pages: [Array.from({ length: 34 }, (_, i) => mon(`mon_${i}`, { query: `q${i}` }))] });
   const text = textOf(await preview());
-  assert.match(text, /30 of 30/);
-  assert.doesNotMatch(text, /confirm_token:/);
+  assert.match(text, /34 monitors in use \(the documented limit is 30 per account\)/);
+  assert.match(text, /400101/);
+  assert.match(text, /confirm_token: \S+/);
 });
 
 test("monitor_create without a token names monitor_preview and sends nothing", async () => {

@@ -96,7 +96,7 @@ export const WRITE_TOOL_NAMES: readonly string[] = [
 export function parseToolsets(raw: string | null | undefined): { toolsets?: ToolGroup[] } | { error: string } {
   if (raw === null || raw === undefined || raw.trim() === "") return {};
   const asked = [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
-  const bad = asked.filter((g) => !(g in TOOL_GROUPS));
+  const bad = asked.filter((g) => !Object.hasOwn(TOOL_GROUPS, g));
   if (bad.length || !asked.length) {
     return { error: `Unknown tool group${bad.length > 1 ? "s" : ""}: ${bad.map((b) => JSON.stringify(b)).join(", ")}. Available: ${Object.keys(TOOL_GROUPS).join(", ")}.` };
   }

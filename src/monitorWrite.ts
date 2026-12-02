@@ -163,7 +163,7 @@ export function tokenFooter(token: string, expiresAt: string, tool: string): str
 
 /** Checks a write call's token; returns the preview-time fingerprint or an error result. */
 export function checkToken(tool: string, args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null):
-  { ok: true; fingerprint: string } | { ok: false; result: CallToolResult } {
+  { ok: true; fingerprint: string; issuedAt: number } | { ok: false; result: CallToolResult } {
   if (!secret) return { ok: false, result: err(WRITES_OFF) };
   const apiKey = keyOf(ctx);
   if (!apiKey) return { ok: false, result: err(missingKeyMessage(ctx)) };
@@ -213,8 +213,13 @@ function describeCreate(a: Record<string, any>): string[] {
   const lines = [`Type: ${a.type}`];
   if (a.type === "topic") lines.push(`Topic: ${a.topic?.query ?? "(missing)"}`);
   if (a.type === "page") lines.push(`Pages: ${(a.page?.urls ?? []).join(", ")}`);
+  const t = a.topic ?? {};
+  if (t.include_domains?.length) lines.push(`Only these domains: ${t.include_domains.join(", ")}`);
+  if (t.exclude_domains?.length) lines.push(`Excluded domains: ${t.exclude_domains.join(", ")}`);
+  for (const k of ["highlight", "full_content", "include_images"]) if (t[k] !== undefined) lines.push(`${k}: ${JSON.stringify(t[k])}`);
   const fields = a.topic?.output_schema ?? a.page?.output_schema ?? [];
-  if (fields.length) lines.push(`Fields: ${fields.map((f: any) => f.field_name).join(", ")}`);
+  if (fields.length) lines.push(`Fields: ${fields.map((f: any) => `${f.field_name} (${f.field_type})`).join(", ")}`);
+  if (a.metadata) lines.push(`Metadata: ${JSON.stringify(a.metadata)}`);
   if (a.name) lines.push(`Name: ${a.name}`);
   lines.push(`Condition: ${a.condition ?? "(none: every new result or change is an event)"}`);
   const s = a.schedule;
@@ -233,13 +238,13 @@ async function previewCreate(args: Record<string, any>, ctx: HandlerContext | un
   const lines = ["Not created yet.", ...describeCreate(args)];
   lines.push(estimateCost({ type: args.type, urls: args.page?.urls?.length, schedule: args.schedule }));
   lines.push("The first run starts right away and is billed; it records a baseline.");
-  lines.push(`${listed.monitors.length} of ${ACCOUNT_LIMIT} monitors in use.`);
+  lines.push(`${listed.monitors.length} monitors in use (the documented limit is ${ACCOUNT_LIMIT} per account).`);
   lines.push(matching.length
     ? `Existing monitors that watch the same thing (ask the user whether to reuse one): ${matching.map((m) => `${m.monitor_id} (${m.name ?? ""}, ${m.status})`).join("; ")}`
     : "No existing monitor watches the same topic or pages.");
+  // Not enforced here: an account was observed above 30 (2026-12-02), so the API decides.
   if (listed.monitors.length >= ACCOUNT_LIMIT) {
-    lines.push(`It cannot be created: the account already has ${ACCOUNT_LIMIT} monitors. Delete one it no longer needs first.`);
-    return ok(lines.join("\n"));
+    lines.push("The account is at or over the documented limit; the API may refuse this create with code 400101.");
   }
   const { token, expiresAt } = issueToken({
     secret, tool: "monitor_create", args, apiKey, fingerprint: matchFingerprint(matching.map((m) => m.monitor_id)),
@@ -262,6 +267,14 @@ export async function handleMonitorCreate(args: Record<string, any>, ctx: Handle
     return err("Not created: the monitors watching the same thing changed since the preview " +
       `(now: ${matching.map((m) => m.monitor_id).join(", ") || "none"}). It may already have been created; ` +
       "check with monitor_get, and call monitor_preview again if a new one is still wanted.");
+  }
+  // The token is not single-use: a monitor created since the preview may be this create, edited since.
+  const SKEW_MS = 120_000;
+  const since = listed.monitors.filter((m) => Date.parse(m.created_at ?? "") >= checked.issuedAt - SKEW_MS &&
+    (body.name ? m.name === body.name : m.type === body.type));
+  if (since.length) {
+    return err(`Not created: ${since.map((m) => m.monitor_id).join(", ")} was created after the preview and may be this same request. ` +
+      "Check with monitor_get, and call monitor_preview again if a new one is still wanted.");
   }
 
   const out = await monitorCall(ctx, {
@@ -320,7 +333,7 @@ export const monitorTriggerTool: Tool = {
 export function settingsFingerprint(m: any): string {
   return fingerprintOf({
     name: m.name, type: m.type, status: m.status, topic: m.topic, page: m.page, condition: m.condition,
-    schedule: m.schedule, email: m.email, metadata: m.metadata, webhook: Boolean(m.webhook),
+    schedule: m.schedule, email: m.email, metadata: m.metadata, webhook: m.webhook?.url ?? null,
   });
 }
 

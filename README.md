@@ -788,6 +788,7 @@ cap does nothing about many concurrent ones.
 | `OCTEN_RETRY` | no | on | Set to `false`/`0`/`off`/`no` to disable the single automatic retry on connection-level failures. Retries cost quota when the original request had in fact reached the server. |
 | `OCTEN_HTTP2` | no | off | Opt into HTTP/2. Measured no faster for the usual one-request-at-a-time pattern, and not reliable through every CONNECT proxy — worth trying if you issue many tool calls in parallel. |
 | `OCTEN_MCP_DEBUG` | no | off | Request tracing on **stderr** (stdout carries MCP framing). See below. |
+| `OCTEN_MCP_CONFIRM_SECRET` | for monitor writes over HTTP | — | Signs the confirmation tokens that `monitor_create`, `monitor_update` and `monitor_delete` require. At least 32 bytes; every replica of one deployment must share the value. Unset over HTTP, the server runs read-only for monitors (no write tools, no `monitor_preview`); unset under stdio, a random per-process secret is used. |
 
 ### Remote HTTP form only
 

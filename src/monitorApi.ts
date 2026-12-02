@@ -46,13 +46,13 @@ export interface MonitorRequest {
   check?: string;
 }
 
-/** Deep copy with every `secret` key removed: a webhook signing secret must never reach the model. */
-export function stripSecrets<T>(v: T): T {
-  if (Array.isArray(v)) return v.map((x) => stripSecrets(x)) as T;
+/** Deep copy without any `webhook.secret`: the signing secret must never reach the model; user fields named `secret` stay. */
+export function stripSecrets<T>(v: T, parent = ""): T {
+  if (Array.isArray(v)) return v.map((x) => stripSecrets(x, parent)) as T;
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      if (k !== "secret") out[k] = stripSecrets(val);
+      if (!(parent === "webhook" && k === "secret")) out[k] = stripSecrets(val, k);
     }
     return out as T;
   }
@@ -66,6 +66,10 @@ export function encodeId(id: string): string {
 
 export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorRequest): Promise<MonitorResult> {
   // Same rule as the search handlers: a transport's ctx is authoritative, no env fallback.
+  // `.` and `..` survive encodeURIComponent and would be resolved to another route.
+  if (req.path.split("/").some((seg) => seg === "." || seg === "..")) {
+    return { ok: false, text: `${req.label}: invalid id; use an id returned by monitor_list or monitor_runs.` };
+  }
   const apiKey = ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
   if (!apiKey) return { ok: false, text: missingKeyMessage(ctx) };
 

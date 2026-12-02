@@ -140,7 +140,10 @@ async function listAll(ctx: HandlerContext | undefined): Promise<{ ok: true; mon
   for (let i = 0; i < MAX_LIST_PAGES; i++) {
     const out = await monitorCall(ctx, { method: "GET", path: "/monitors", query: { limit: 100, cursor }, write: false, label: LABEL });
     if (!out.ok) return out;
-    monitors.push(...(out.data?.monitors ?? []));
+    if (!Array.isArray(out.data?.monitors)) {
+      return { ok: false, text: `${LABEL}: the monitor list reply carried no monitors; try again before deciding anything.` };
+    }
+    monitors.push(...out.data.monitors);
     cursor = out.data?.next_cursor || undefined;
     if (!cursor) return { ok: true, monitors };
   }
@@ -340,7 +343,17 @@ export function settingsFingerprint(m: any): string {
 }
 
 async function getMonitor(ctx: HandlerContext | undefined, id: string) {
-  return monitorCall(ctx, { method: "GET", path: `/monitors/${encodeId(id)}`, write: false, label: LABEL });
+  const got = await monitorCall(ctx, { method: "GET", path: `/monitors/${encodeId(id)}`, write: false, label: LABEL });
+  if (got.ok && got.data?.monitor_id !== id) {
+    return { ok: false as const, text: `${LABEL}: the reply did not describe monitor ${id}; nothing was changed. Try again.` };
+  }
+  return got;
+}
+
+/** A field set and cleared in one update would preview two changes and send one. */
+function conflictingClear(a: Record<string, any>): string | null {
+  const both = ((a.clear ?? []) as string[]).filter((f) => a[f] !== undefined);
+  return both.length ? `Invalid arguments for \`monitor_update\`: ${both.join(", ")} is both set and in \`clear\`; do one or the other.` : null;
 }
 
 const isPauseOnly = (a: Record<string, any>) => {
@@ -395,6 +408,8 @@ function effectLines(m: any, a: Record<string, any>): string[] {
 }
 
 async function previewUpdate(a: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer, apiKey: string): Promise<CallToolResult> {
+  const conflict = conflictingClear(a);
+  if (conflict) return err(conflict);
   const got = await getMonitor(ctx, a.id);
   if (!got.ok) return err(got.text);
   const m = got.data;
@@ -425,7 +440,7 @@ registerPreview("monitor_delete", monitorDeleteTool, previewDelete);
 /** Re-reads the monitor and compares it with what the preview saw. */
 async function recheck(ctx: HandlerContext | undefined, id: string, fingerprint: string, verb: string) {
   const got = await getMonitor(ctx, id);
-  if (!got.ok) return { ok: false as const, gone: got.code === 404101, result: err(got.text) };
+  if (!got.ok) return { ok: false as const, gone: "code" in got && got.code === 404101, result: err(got.text) };
   if (settingsFingerprint(got.data) !== fingerprint) {
     return { ok: false as const, gone: false, result: err(`Not ${verb}: monitor ${id} changed since the preview. Call monitor_preview again.`) };
   }
@@ -439,6 +454,8 @@ export async function handleMonitorUpdate(a: Record<string, any>, ctx: HandlerCo
     if (!out.ok) return err(out.text);
     return out.data?.monitor_id === a.id ? ok(`Paused.\n${renderMonitor(out.data)}`) : err(incomplete("monitor", check));
   }
+  const conflict = conflictingClear(a);
+  if (conflict) return err(conflict);
   const checked = checkToken("monitor_update", a, ctx, secret);
   if (!checked.ok) return checked.result;
   const re = await recheck(ctx, a.id, checked.fingerprint, "changed");

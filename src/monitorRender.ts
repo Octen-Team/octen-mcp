@@ -25,8 +25,13 @@ function watching(m: any): string[] {
   if (exc.length) out.push(`  excluded domains: ${exc.join(", ")}`);
   const urls = m.page?.urls ?? m.urls ?? [];
   if (urls.length) out.push(`  pages: ${urls.join(", ")}`);
+  for (const k of ["highlight", "full_content", "include_images"]) {
+    if (m.topic?.[k] !== undefined) out.push(`  ${k}: ${JSON.stringify(m.topic[k])}`);
+  }
   const fields = m.page?.output_schema ?? m.topic?.output_schema ?? [];
-  if (fields.length) out.push(`  fields: ${fields.map((f: any) => `${f.field_name} (${f.field_type})`).join(", ")}`);
+  if (fields.length) {
+    out.push(`  fields: ${fields.map((f: any) => `${f.field_name} (${f.field_type}${f.field_desc ? `: ${f.field_desc}` : ""})`).join("; ")}`);
+  }
   return out;
 }
 

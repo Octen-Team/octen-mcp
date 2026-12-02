@@ -59,9 +59,9 @@ test("an uncertain write says how to check and does not claim failure", async ()
   assert.match(out.text, /may (already )?have/);
 });
 
-test("stripSecrets removes every key named secret at any depth", () => {
-  const out = stripSecrets({ data: { webhook: { url: "u", secret: "s" } }, list: [{ secret: "x", a: 1 }] });
-  assert.deepEqual(out, { data: { webhook: { url: "u" } }, list: [{ a: 1 }] });
+test("stripSecrets removes webhook.secret at any depth", () => {
+  const out = stripSecrets({ data: { webhook: { url: "u", secret: "s" } }, list: [{ webhook: { secret: "x" }, a: 1 }] });
+  assert.deepEqual(out, { data: { webhook: { url: "u" } }, list: [{ webhook: {}, a: 1 }] });
 });
 
 test("a successful result has its secrets stripped", async () => {

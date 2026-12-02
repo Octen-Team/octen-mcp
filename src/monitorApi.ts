@@ -1,0 +1,125 @@
+/**
+ * Every Monitor API call goes through {@link monitorCall}: one place for the
+ * envelope rules, the per-code hints, uncertain-write wording and secret
+ * stripping, so the tool handlers only decide what to send and how to render.
+ */
+import {
+  OctenHttpError,
+  bodyReadFailure,
+  isOctenEnvelope,
+  missingKeyMessage,
+  nonEnvelopeFailure,
+  requestJson,
+  type HandlerContext,
+  type RequestJsonOptions,
+} from "./http.js";
+
+// Same default as @octen.ai/sdk 0.5.0 (dist/index.js DEFAULT_TIMEOUT_MS = 3e4).
+const MONITOR_TIMEOUT_SEC = 30;
+
+/** One actionable sentence per error code, checked against the API reference on 2026-12-02. */
+export const MONITOR_HINTS: Record<number, string> = {
+  400104: "The shortest schedule interval is 5m.",
+  400101: "The account already has the maximum of 30 monitors; delete one it no longer needs, or reuse an existing one.",
+  400107: "A required field is missing or a value is invalid; fix the arguments and try again.",
+  403: "The account balance is too low; top up first. A monitor paused for low balance stays paused after a top-up until it is resumed.",
+  404101: "No monitor with this id; check the id with monitor_list.",
+  404102: "No run with this id for this monitor; check it with monitor_runs.",
+  409101: "The previous run is still queued or running; wait for it to finish.",
+  409102: "Another request changed the monitor at the same time; read it again with monitor_get and preview the change again.",
+  409103: "The monitor is paused; resume it first (resuming needs a confirmed monitor_update).",
+  429101: "Less than 3 seconds since this monitor's last manual run; wait 3 seconds and try again.",
+};
+
+export type MonitorResult =
+  | { ok: true; data: any; requestId?: string }
+  | { ok: false; text: string; code?: number; uncertain?: boolean };
+
+export interface MonitorRequest {
+  method: RequestJsonOptions["method"];
+  path: string;
+  query?: RequestJsonOptions["query"];
+  body?: unknown;
+  write: boolean;
+  label: string;
+  /** Sentence telling the caller how to find out whether an uncertain write took effect. */
+  check?: string;
+}
+
+/** Deep copy with every `secret` key removed: a webhook signing secret must never reach the model. */
+export function stripSecrets<T>(v: T): T {
+  if (Array.isArray(v)) return v.map((x) => stripSecrets(x)) as T;
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      if (k !== "secret") out[k] = stripSecrets(val);
+    }
+    return out as T;
+  }
+  return v;
+}
+
+/** An id the caller supplied, as exactly one path segment. */
+export function encodeId(id: string): string {
+  return encodeURIComponent(id);
+}
+
+export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorRequest): Promise<MonitorResult> {
+  // Same rule as the search handlers: a transport's ctx is authoritative, no env fallback.
+  const apiKey = ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
+  if (!apiKey) return { ok: false, text: missingKeyMessage(ctx) };
+
+  let resp: Response;
+  try {
+    resp = await requestJson({
+      apiKey,
+      forward: ctx?.forward,
+      method: req.method,
+      path: req.path,
+      query: req.query,
+      body: req.body,
+      label: req.label,
+      defaultTimeoutSec: MONITOR_TIMEOUT_SEC,
+      canRaiseTimeout: false,
+      retry: req.write ? "write" : "read",
+    });
+  } catch (e) {
+    if (!(e instanceof OctenHttpError)) throw e;
+    if (e.uncertain) {
+      return {
+        ok: false,
+        uncertain: true,
+        text: `${e.message}. The request may already have taken effect; do not send it again blindly. ` +
+          (req.check ?? "Check the current state with monitor_get or monitor_list first."),
+      };
+    }
+    return { ok: false, text: e.message };
+  }
+
+  let data: any;
+  try {
+    data = await resp.json();
+  } catch (e) {
+    const text = bodyReadFailure(req.label, resp, e);
+    // A torn body after a write is as uncertain as a reset: the API may have acted on it.
+    return req.write
+      ? { ok: false, uncertain: true, text: `${text}. The request may already have taken effect. ${req.check ?? ""}`.trim() }
+      : { ok: false, text };
+  }
+
+  if (isOctenEnvelope(data) && typeof data.code === "number" && data.code !== 0) {
+    const hint = MONITOR_HINTS[data.code];
+    return {
+      ok: false,
+      code: data.code,
+      text: `${req.label}: code=${data.code} msg=${data.msg ?? data.message ?? "(no msg)"}` +
+        (data.request_id ? ` request_id=${data.request_id}` : "") +
+        (hint ? ` — ${hint}` : ""),
+    };
+  }
+
+  const outage = nonEnvelopeFailure(req.label, resp, data);
+  if (outage) return { ok: false, text: outage };
+
+  return { ok: true, data: stripSecrets(data?.data), requestId: data?.request_id };
+}

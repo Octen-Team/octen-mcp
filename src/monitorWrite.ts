@@ -1,0 +1,274 @@
+/**
+ * Monitor writes behind a two-step confirmation: `monitor_preview` reads,
+ * shows what will happen and issues a signed token; the write tool runs only
+ * with that token and re-checks the state the preview saw.
+ */
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+
+import { fingerprintOf, issueToken, verifyToken } from "./confirm.js";
+import { missingKeyMessage, type HandlerContext } from "./http.js";
+import { monitorCall } from "./monitorApi.js";
+import { estimateCost } from "./monitorPricing.js";
+import { renderMonitor } from "./monitorRender.js";
+import { validateArgs } from "./validate.js";
+
+const LABEL = "Octen Monitor";
+const ACCOUNT_LIMIT = 30;
+const MAX_LIST_PAGES = 20;
+
+const err = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
+const ok = (text: string): CallToolResult => ({ content: [{ type: "text", text }] });
+
+// ---- schemas -------------------------------------------------------------
+
+const outputSchema = {
+  type: "array",
+  maxItems: 20,
+  description: "Fields to extract from each result or page.",
+  items: {
+    type: "object",
+    properties: {
+      field_name: { type: "string", maxLength: 64 },
+      field_type: { type: "string", enum: ["string", "number", "boolean"] },
+      field_desc: { type: "string", maxLength: 500 },
+    },
+    required: ["field_name", "field_type"],
+  },
+};
+const domains = { type: "array", maxItems: 1200, items: { type: "string", maxLength: 60 } };
+const topicProps = {
+  query: { type: "string", maxLength: 500, description: "What to watch for, in plain words." },
+  include_domains: domains,
+  exclude_domains: domains,
+  highlight: { type: "object", properties: { enable: { type: "boolean" }, max_tokens: { type: "integer", minimum: 100, maximum: 20000 } } },
+  full_content: { type: "object", properties: { enable: { type: "boolean" }, max_tokens: { type: "integer", minimum: 100, maximum: 100000 } } },
+  include_images: { type: "boolean" },
+  output_schema: outputSchema,
+};
+const pageProps = {
+  urls: { type: "array", minItems: 1, maxItems: 10, items: { type: "string", maxLength: 2048 }, description: "Pages to watch (up to 10)." },
+  output_schema: outputSchema,
+};
+export const sharedSettingProps = {
+  name: { type: "string", maxLength: 256 },
+  condition: { type: "string", maxLength: 1000, description: "When a change counts, in plain words; omit to record every new result or change." },
+  schedule: {
+    type: "object",
+    description: "interval (5m-59m, 1h-100h or 1d-30d; default 1h) or cron (runs at least 5 minutes apart) with timezone.",
+    properties: { interval: { type: "string" }, cron: { type: "string" }, timezone: { type: "string" } },
+  },
+  email: {
+    type: "object",
+    properties: { to: { type: "array", minItems: 1, maxItems: 5, items: { type: "string" } } },
+    required: ["to"],
+  },
+  metadata: { type: "object", maxProperties: 8, additionalProperties: { type: "string", maxLength: 512 } },
+};
+export const confirmTokenProp = {
+  confirm_token: { type: "string", description: "From monitor_preview, after the user agreed." },
+};
+
+export const monitorCreateTool: Tool = {
+  name: "monitor_create",
+  title: "Create a monitor",
+  annotations: { title: "Create a monitor", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  description:
+    "Create a monitor that watches a topic (new results) or up to 10 pages (changes) on a schedule and records events that meet a condition. " +
+    "Billed per run; the first run starts right away. Needs confirm_token from monitor_preview, shown to the user first. " +
+    "Webhooks cannot be set here: tell the user to add one with the Octen CLI (octen monitor update <id> --webhook <url>).",
+  inputSchema: {
+    type: "object",
+    properties: {
+      type: { type: "string", enum: ["topic", "page"] },
+      topic: { type: "object", properties: topicProps, required: ["query"] },
+      page: { type: "object", properties: pageProps, required: ["urls"] },
+      ...sharedSettingProps,
+      ...confirmTokenProp,
+    },
+    required: ["type"],
+  },
+};
+
+export const monitorPreviewTool: Tool = {
+  name: "monitor_preview",
+  title: "Preview a monitor change",
+  annotations: { title: "Preview a monitor change", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  description:
+    "Step 1 of creating, changing or deleting a monitor: shows what will happen and the cost, without doing it, and returns a confirm_token. " +
+    "Show the preview to the user; only after they agree, call the tool with the same arguments plus confirm_token.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      tool: { type: "string", enum: ["monitor_create", "monitor_update", "monitor_delete"] },
+      arguments: { type: "object", description: "Exactly the arguments for that tool, without confirm_token." },
+    },
+    required: ["tool", "arguments"],
+  },
+};
+
+// ---- matching --------------------------------------------------------------
+
+export function normalizeTopic(q: string): string {
+  return q.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function normalizeUrl(u: string): string {
+  const s = u.trim().replace(/^https?:\/\//i, "");
+  const slash = s.indexOf("/");
+  const host = (slash < 0 ? s : s.slice(0, slash)).toLowerCase();
+  const rest = slash < 0 ? "" : s.slice(slash);
+  return (host + rest).replace(/\/$/, "");
+}
+
+function matchesRequest(m: any, args: Record<string, any>): boolean {
+  if (args.type === "topic" && args.topic?.query) {
+    const q = m.query ?? m.topic?.query;
+    return typeof q === "string" && normalizeTopic(q) === normalizeTopic(args.topic.query);
+  }
+  if (args.type === "page" && Array.isArray(args.page?.urls)) {
+    const wanted = new Set(args.page.urls.map(normalizeUrl));
+    return (m.urls ?? m.page?.urls ?? []).some((u: string) => wanted.has(normalizeUrl(u)));
+  }
+  return false;
+}
+
+async function listAll(ctx: HandlerContext | undefined): Promise<{ ok: true; monitors: any[] } | { ok: false; text: string }> {
+  const monitors: any[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < MAX_LIST_PAGES; i++) {
+    const out = await monitorCall(ctx, { method: "GET", path: "/monitors", query: { limit: 100, cursor }, write: false, label: LABEL });
+    if (!out.ok) return out;
+    monitors.push(...(out.data?.monitors ?? []));
+    cursor = out.data?.next_cursor || undefined;
+    if (!cursor) return { ok: true, monitors };
+  }
+  return { ok: false, text: `${LABEL}: the monitor list did not end after ${MAX_LIST_PAGES} pages; try again later.` };
+}
+
+const matchFingerprint = (ids: string[]) => fingerprintOf({ ids: [...ids].sort() });
+
+// ---- shared helpers ------------------------------------------------------------
+
+export function keyOf(ctx: HandlerContext | undefined): string | undefined {
+  return ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
+}
+
+export const WRITES_OFF =
+  "Monitor writes are turned off on this server (no confirmation secret configured). Use the Octen CLI or API to change monitors.";
+
+export function tokenFooter(token: string, expiresAt: string, tool: string): string {
+  return `\nconfirm_token: ${token}\nexpires: ${expiresAt}\n` +
+    `Show this preview to the user. Only after they agree, call ${tool} with the same arguments plus this confirm_token.`;
+}
+
+/** Checks a write call's token; returns the preview-time fingerprint or an error result. */
+export function checkToken(tool: string, args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null):
+  { ok: true; fingerprint: string } | { ok: false; result: CallToolResult } {
+  if (!secret) return { ok: false, result: err(WRITES_OFF) };
+  const apiKey = keyOf(ctx);
+  if (!apiKey) return { ok: false, result: err(missingKeyMessage(ctx)) };
+  if (typeof args.confirm_token !== "string" || args.confirm_token === "") {
+    return { ok: false, result: err(`${tool} needs a confirm_token. Call monitor_preview with tool "${tool}" and these arguments first, ` +
+      "show the preview to the user, and call again with the token only after they agree.") };
+  }
+  const { confirm_token, ...rest } = args;
+  const v = verifyToken({ secret, token: confirm_token, tool, args: rest, apiKey });
+  if (v.ok) return v;
+  const why = {
+    malformed: "the confirm_token is not a valid token (copy it exactly)",
+    signature: "the confirm_token was not issued by this server",
+    expired: "the confirm_token has expired (10 minutes)",
+    mismatch: "the confirm_token was issued for different arguments, another tool or another key",
+  }[v.reason];
+  return { ok: false, result: err(`Not done: ${why}. Call monitor_preview again with exactly these arguments.`) };
+}
+
+// ---- preview -------------------------------------------------------------------
+
+type Previewer = (args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer, apiKey: string) => Promise<CallToolResult>;
+
+const PREVIEW_TARGETS: Record<string, { tool: Tool; preview: Previewer }> = {
+  monitor_create: { tool: monitorCreateTool, preview: previewCreate },
+};
+
+/** Lets the update / delete module register its previewer without a cycle. */
+export function registerPreview(name: string, tool: Tool, preview: Previewer): void {
+  PREVIEW_TARGETS[name] = { tool, preview };
+}
+
+export async function handleMonitorPreview(args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null): Promise<CallToolResult> {
+  if (!secret) return err(WRITES_OFF);
+  const target = PREVIEW_TARGETS[args.tool];
+  if (!target) return err(`monitor_preview: unknown tool "${args.tool}".`);
+  const inner: Record<string, any> = args.arguments ?? {};
+  if ("confirm_token" in inner) return err("monitor_preview: leave confirm_token out of arguments.");
+  const problem = validateArgs(target.tool.inputSchema, inner);
+  if (problem) return err(`Invalid arguments for \`${args.tool}\`: ${problem}`);
+  const apiKey = keyOf(ctx);
+  if (!apiKey) return err(missingKeyMessage(ctx));
+  return target.preview(inner, ctx, secret, apiKey);
+}
+
+function describeCreate(a: Record<string, any>): string[] {
+  const lines = [`Type: ${a.type}`];
+  if (a.type === "topic") lines.push(`Topic: ${a.topic?.query ?? "(missing)"}`);
+  if (a.type === "page") lines.push(`Pages: ${(a.page?.urls ?? []).join(", ")}`);
+  const fields = a.topic?.output_schema ?? a.page?.output_schema ?? [];
+  if (fields.length) lines.push(`Fields: ${fields.map((f: any) => f.field_name).join(", ")}`);
+  if (a.name) lines.push(`Name: ${a.name}`);
+  lines.push(`Condition: ${a.condition ?? "(none: every new result or change is an event)"}`);
+  const s = a.schedule;
+  lines.push(`Schedule: ${s?.cron ? `cron ${s.cron}${s.timezone ? ` (${s.timezone})` : ""}` : `every ${s?.interval ?? "1h (default)"}`}`);
+  lines.push(`Notifications: ${a.email?.to?.length ? `email to ${a.email.to.join(", ")}` : "none (read results with monitor_events)"}`);
+  return lines;
+}
+
+async function previewCreate(args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer, apiKey: string): Promise<CallToolResult> {
+  if ((args.type === "topic") !== Boolean(args.topic) || (args.type === "page") !== Boolean(args.page)) {
+    return err('Invalid arguments for `monitor_create`: give `topic` for type "topic", or `page` for type "page".');
+  }
+  const listed = await listAll(ctx);
+  if (!listed.ok) return err(listed.text);
+  const matching = listed.monitors.filter((m) => matchesRequest(m, args));
+  const lines = ["Not created yet.", ...describeCreate(args)];
+  lines.push(estimateCost({ type: args.type, urls: args.page?.urls?.length, schedule: args.schedule }));
+  lines.push("The first run starts right away and is billed; it records a baseline.");
+  lines.push(`${listed.monitors.length} of ${ACCOUNT_LIMIT} monitors in use.`);
+  lines.push(matching.length
+    ? `Existing monitors that watch the same thing (ask the user whether to reuse one): ${matching.map((m) => `${m.monitor_id} (${m.name ?? ""}, ${m.status})`).join("; ")}`
+    : "No existing monitor watches the same topic or pages.");
+  if (listed.monitors.length >= ACCOUNT_LIMIT) {
+    lines.push(`It cannot be created: the account already has ${ACCOUNT_LIMIT} monitors. Delete one it no longer needs first.`);
+    return ok(lines.join("\n"));
+  }
+  const { token, expiresAt } = issueToken({
+    secret, tool: "monitor_create", args, apiKey, fingerprint: matchFingerprint(matching.map((m) => m.monitor_id)),
+  });
+  return ok(lines.join("\n") + "\n" + tokenFooter(token, expiresAt, "monitor_create"));
+}
+
+// ---- create ----------------------------------------------------------------
+
+export async function handleMonitorCreate(args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null): Promise<CallToolResult> {
+  const checked = checkToken("monitor_create", args, ctx, secret);
+  if (!checked.ok) return checked.result;
+  const { confirm_token: _t, ...body } = args;
+
+  // Matching monitors must be exactly those the preview showed: a new one may be this very create, already done.
+  const listed = await listAll(ctx);
+  if (!listed.ok) return err(listed.text);
+  const matching = listed.monitors.filter((m) => matchesRequest(m, body));
+  if (matchFingerprint(matching.map((m) => m.monitor_id)) !== checked.fingerprint) {
+    return err("Not created: the monitors watching the same thing changed since the preview " +
+      `(now: ${matching.map((m) => m.monitor_id).join(", ") || "none"}). It may already have been created; ` +
+      "check with monitor_get, and call monitor_preview again if a new one is still wanted.");
+  }
+
+  const out = await monitorCall(ctx, {
+    method: "POST", path: "/monitors", body, write: true, label: LABEL,
+    check: "Call monitor_preview again: it lists a monitor that was in fact created, and a repeat create is refused while it exists.",
+  });
+  if (!out.ok) return err(out.text);
+  const first = out.data?.first_run_id ? `\nFirst run: ${out.data.first_run_id} (read it with monitor_run).` : "";
+  return ok(`Created.\n${renderMonitor(out.data)}${first}`);
+}

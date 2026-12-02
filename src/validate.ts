@@ -26,6 +26,7 @@
 const ENFORCED = new Set([
   "type", "enum", "minimum", "maximum", "maxLength", "minLength",
   "minItems", "maxItems", "required", "properties", "items",
+  "maxProperties", "additionalProperties",
 ]);
 
 /** Keywords that carry no constraint — safe to ignore. */
@@ -48,6 +49,7 @@ export function unsupportedKeywords(schema: unknown): string[] {
       for (const v of Object.values(o.properties as Record<string, unknown>)) walk(v);
     }
     if (o.items) walk(o.items);
+    if (o.additionalProperties && typeof o.additionalProperties === "object") walk(o.additionalProperties);
   };
   walk(schema);
   return [...found];
@@ -65,6 +67,9 @@ interface Schema {
   required?: string[];
   properties?: Record<string, Schema>;
   items?: Schema;
+  maxProperties?: number;
+  /** Schema every value must match, for objects with free-form keys (no `properties`). */
+  additionalProperties?: Schema;
 }
 
 /** How a value reads back in an error message, without pasting a huge payload. */
@@ -136,6 +141,18 @@ export function validateArgs(schema: unknown, value: unknown, path = ""): string
     if (s.items) {
       for (let i = 0; i < value.length; i++) {
         const err = validateArgs(s.items, value[i], `${path}[${i}]`);
+        if (err) return err;
+      }
+    }
+  }
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (s.maxProperties !== undefined && keys.length > s.maxProperties) {
+      return `Object${at} must have at most ${s.maxProperties} key(s), got ${keys.length}.`;
+    }
+    if (!s.properties && s.additionalProperties && typeof s.additionalProperties === "object") {
+      for (const k of keys) {
+        const err = validateArgs(s.additionalProperties, (value as Record<string, unknown>)[k], path ? `${path}.${k}` : k);
         if (err) return err;
       }
     }

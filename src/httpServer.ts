@@ -40,7 +40,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-import { createOctenServer, VERSION, AVAILABLE_TOOL_NAMES, KNOWN_TOOL_NAMES } from "./server.js";
+import {
+  createOctenServer, VERSION, AVAILABLE_TOOL_NAMES, KNOWN_TOOL_NAMES, parseToolsets, parseReadOnly, secretFor, type ToolGroup,
+} from "./server.js";
 import { logEvent, envInt, forwardableHeaders } from "./http.js";
 import {
   looksLikeAccessToken, apiKeyFromAccessToken,
@@ -365,7 +367,20 @@ function apiKeyFrom(req: IncomingMessage): string | undefined {
  * naming one reads exactly like naming a tool that does not exist — a
  * selection cannot be used to re-enable them.
  */
-function parseToolSelection(query: URLSearchParams): { tools?: readonly string[] } | { error: string } {
+type ToolSelection = { tools?: readonly string[]; toolsets?: readonly ToolGroup[]; readOnly: boolean };
+
+/** `?tools=`, `?toolsets=` and `?read_only=` together; see {@link parseToolNames} for `tools`. */
+function parseToolSelection(query: URLSearchParams): ToolSelection | { error: string } {
+  const names = parseToolNames(query);
+  if ("error" in names) return names;
+  const groups = parseToolsets(query.get("toolsets"));
+  if ("error" in groups) return groups;
+  const ro = parseReadOnly(query.get("read_only"));
+  if ("error" in ro) return ro;
+  return { tools: names.tools, toolsets: groups.toolsets, readOnly: ro.readOnly };
+}
+
+function parseToolNames(query: URLSearchParams): { tools?: readonly string[] } | { error: string } {
   const raw = query.get("tools");
   // Absent, or present-but-empty (`?tools=`): no selection, serve everything.
   if (raw === null || raw.trim() === "") return {};
@@ -717,6 +732,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
 
   logEvent("http_request", {
     tools: selection.tools ? selection.tools.join(",") : undefined,
+    toolsets: selection.toolsets ? selection.toolsets.join(",") : undefined,
+    read_only: selection.readOnly || undefined,
     key_prefix: apiKey ? keyFingerprint(apiKey) : undefined,
     ua: (req.headers["user-agent"] ?? "").toString().slice(0, 60) || undefined,
   },
@@ -734,6 +751,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     getForwardHeaders: () => forwarded,
     transport: "http",
     tools: selection.tools,
+    toolsets: selection.toolsets,
+    readOnly: selection.readOnly,
   });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on("close", () => {
@@ -875,5 +894,6 @@ httpServer.listen(PORT, () => {
   const actual = (httpServer.address() as { port: number }).port;
   // stderr, like every other diagnostic — stdout stays silent even though this
   // transport doesn't use it, so log-scraping setups behave the same for both.
+  secretFor("http");
   console.error(`[octen-mcp] v${VERSION} HTTP transport listening on :${actual}/mcp`);
 });

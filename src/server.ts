@@ -32,6 +32,15 @@ import { imageSearchTool, handleImageSearch } from "./imageSearch.js";
 import { designSearchTool, handleDesignSearch } from "./designSearch.js";
 import { videoSearchTool, handleVideoSearch } from "./videoSearch.js";
 import { logEvent, type HandlerContext } from "./http.js";
+import { confirmSecret } from "./confirm.js";
+import {
+  monitorListTool, monitorGetTool, monitorRunsTool, monitorRunTool, monitorEventsTool,
+  handleMonitorList, handleMonitorGet, handleMonitorRuns, handleMonitorRun, handleMonitorEvents,
+} from "./monitorTools.js";
+import {
+  monitorPreviewTool, monitorCreateTool, monitorUpdateTool, monitorDeleteTool, monitorTriggerTool,
+  handleMonitorPreview, handleMonitorCreate, handleMonitorUpdate, handleMonitorDelete, handleMonitorTrigger,
+} from "./monitorWrite.js";
 import { validateArgs } from "./validate.js";
 
 // Read the version from package.json rather than restating it here — the
@@ -52,7 +61,7 @@ const betaFlag = (process.env.OCTEN_ENABLE_BETA_TOOLS ?? "").trim().toLowerCase(
 const BETA_TOOLS_ENABLED = !["false", "0", "off", "no"].includes(betaFlag);
 const BETA_TOOL_NAMES = new Set(["video_search"]);
 
-const allTools = [
+const searchTools = [
   searchTool,
   newsSearchTool,
   businessSearchTool,
@@ -65,6 +74,57 @@ const allTools = [
   designSearchTool,
   videoSearchTool,
 ];
+const monitorTools = [
+  monitorListTool, monitorGetTool, monitorRunsTool, monitorRunTool, monitorEventsTool,
+  monitorPreviewTool, monitorCreateTool, monitorUpdateTool, monitorDeleteTool, monitorTriggerTool,
+];
+const allTools = [...searchTools, ...monitorTools];
+
+export type ToolGroup = "search" | "monitor";
+export const TOOL_GROUPS: Record<ToolGroup, readonly string[]> = {
+  search: searchTools.map((t) => t.name),
+  monitor: monitorTools.map((t) => t.name),
+};
+
+/** Removed in read-only mode: every tool that is not read-only, and the preview that only serves them. */
+export const WRITE_TOOL_NAMES: readonly string[] = [
+  ...allTools.filter((t) => t.annotations?.readOnlyHint === false).map((t) => t.name),
+  monitorPreviewTool.name,
+];
+
+/** Parse a comma list of group names; `undefined` for absent or empty. */
+export function parseToolsets(raw: string | null | undefined): { toolsets?: ToolGroup[] } | { error: string } {
+  if (raw === null || raw === undefined || raw.trim() === "") return {};
+  const asked = [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
+  const bad = asked.filter((g) => !(g in TOOL_GROUPS));
+  if (bad.length || !asked.length) {
+    return { error: `Unknown tool group${bad.length > 1 ? "s" : ""}: ${bad.map((b) => JSON.stringify(b)).join(", ")}. Available: ${Object.keys(TOOL_GROUPS).join(", ")}.` };
+  }
+  return { toolsets: asked as ToolGroup[] };
+}
+
+/** `true`/`1` on, `false`/`0` or absent off; anything else is an error. */
+export function parseReadOnly(raw: string | null | undefined): { readOnly: boolean } | { error: string } {
+  if (raw === null || raw === undefined || raw.trim() === "") return { readOnly: false };
+  const v = raw.trim().toLowerCase();
+  if (v === "true" || v === "1") return { readOnly: true };
+  if (v === "false" || v === "0") return { readOnly: false };
+  return { error: `read_only must be true or false, got ${JSON.stringify(raw)}.` };
+}
+
+const secrets = new Map<string, Buffer | null>();
+/** Resolved once per transport, so a stdio fallback secret stays stable and the warning prints once. */
+export function secretFor(transport: "stdio" | "http"): Buffer | null {
+  if (!secrets.has(transport)) {
+    const s = confirmSecret(transport);
+    secrets.set(transport, s);
+    if (!s) {
+      console.error("[octen-mcp] confirm_secret_missing: OCTEN_MCP_CONFIRM_SECRET is not set (or shorter than 32 bytes); " +
+        "monitor write tools are off and the server lists monitor tools read-only.");
+    }
+  }
+  return secrets.get(transport)!;
+}
 
 const enabledTools = allTools.filter((t) => BETA_TOOLS_ENABLED || !BETA_TOOL_NAMES.has(t.name));
 
@@ -122,6 +182,10 @@ export interface CreateServerOptions {
    * {@link AVAILABLE_TOOL_NAMES} — this only filters.
    */
   tools?: readonly string[];
+  /** Tool groups to serve; with `tools`, the union of both. Neither given: every group. */
+  toolsets?: readonly ToolGroup[];
+  /** Drop {@link WRITE_TOOL_NAMES}. Also forced when no confirmation secret is available. */
+  readOnly?: boolean;
 }
 
 export function createOctenServer(opts: CreateServerOptions): Server {
@@ -142,9 +206,16 @@ export function createOctenServer(opts: CreateServerOptions): Server {
     }
   );
 
-  const selected = opts.tools
-    ? enabledTools.filter((t) => opts.tools!.includes(t.name))
-    : enabledTools;
+  const secret = secretFor(opts.transport);
+  const readOnly = opts.readOnly === true || secret === null;
+  const narrowed = opts.tools || opts.toolsets;
+  const wanted = new Set<string>([
+    ...(opts.tools ?? []),
+    ...(opts.toolsets ?? []).flatMap((g) => TOOL_GROUPS[g]),
+  ]);
+  const selected = enabledTools
+    .filter((t) => !narrowed || wanted.has(t.name))
+    .filter((t) => !readOnly || !WRITE_TOOL_NAMES.includes(t.name));
   const selectedNames = new Set(selected.map((t) => t.name));
   const byName = new Map(selected.map((t) => [t.name, t]));
 
@@ -205,7 +276,7 @@ export function createOctenServer(opts: CreateServerOptions): Server {
           isError: true,
           content: [{
             type: "text",
-            text: opts.tools && AVAILABLE_TOOL_NAMES.includes(name)
+            text: AVAILABLE_TOOL_NAMES.includes(name)
               ? `Tool "${name}" exists but is not enabled for this connection ` +
                 `(enabled: ${[...selectedNames].join(", ")}).`
               : `Unknown tool: ${name}`,
@@ -245,6 +316,26 @@ export function createOctenServer(opts: CreateServerOptions): Server {
           return await handleDesignSearch(args ?? {}, ctx);
         case "video_search":
           return await handleVideoSearch(args ?? {}, ctx);
+        case "monitor_list":
+          return await handleMonitorList(args ?? {}, ctx);
+        case "monitor_get":
+          return await handleMonitorGet(args ?? {}, ctx);
+        case "monitor_runs":
+          return await handleMonitorRuns(args ?? {}, ctx);
+        case "monitor_run":
+          return await handleMonitorRun(args ?? {}, ctx);
+        case "monitor_events":
+          return await handleMonitorEvents(args ?? {}, ctx);
+        case "monitor_preview":
+          return await handleMonitorPreview(args ?? {}, ctx, secret);
+        case "monitor_create":
+          return await handleMonitorCreate(args ?? {}, ctx, secret);
+        case "monitor_update":
+          return await handleMonitorUpdate(args ?? {}, ctx, secret);
+        case "monitor_delete":
+          return await handleMonitorDelete(args ?? {}, ctx, secret);
+        case "monitor_trigger":
+          return await handleMonitorTrigger(args ?? {}, ctx);
         /* c8 ignore next 8 -- unreachable: the membership check above rejects
            any name not in this switch. Kept so that adding a tool to the
            roster without a case here fails loudly rather than falling through

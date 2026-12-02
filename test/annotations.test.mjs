@@ -65,3 +65,43 @@ for (const tool of tools) {
       `${tool.name} annotations.title must match the top-level title`);
   });
 }
+
+// Monitor tools: the table in the design (verified against the OpenAI Apps SDK
+// annotation definitions). Writes are not read-only; update and delete are destructive.
+const monitorRead = await import("../dist/monitorTools.js");
+const monitorWrite = await import("../dist/monitorWrite.js");
+const { KNOWN_TOOL_NAMES } = await import("../dist/server.js");
+
+const MONITOR_TABLE = {
+  monitor_preview: [true, false, true, false],
+  monitor_create: [false, false, false, true],
+  monitor_list: [true, false, true, false],
+  monitor_get: [true, false, true, false],
+  monitor_update: [false, true, false, false],
+  monitor_delete: [false, true, true, false],
+  monitor_trigger: [false, false, false, true],
+  monitor_runs: [true, false, true, false],
+  monitor_run: [true, false, true, false],
+  monitor_events: [true, false, true, false],
+};
+const monitorTools = [
+  ...[monitorRead.monitorListTool, monitorRead.monitorGetTool, monitorRead.monitorRunsTool, monitorRead.monitorRunTool, monitorRead.monitorEventsTool],
+  ...[monitorWrite.monitorPreviewTool, monitorWrite.monitorCreateTool, monitorWrite.monitorUpdateTool, monitorWrite.monitorDeleteTool, monitorWrite.monitorTriggerTool],
+];
+
+test("the server's roster is the 11 search tools plus the 10 monitor tools", () => {
+  assert.deepEqual([...KNOWN_TOOL_NAMES].sort(), [...tools, ...monitorTools].map((t) => t.name).sort());
+});
+
+for (const tool of monitorTools) {
+  test(`${tool.name} annotations match the design table`, () => {
+    const [readOnlyHint, destructiveHint, idempotentHint, openWorldHint] = MONITOR_TABLE[tool.name];
+    const a = tool.annotations;
+    assert.deepEqual(
+      { readOnlyHint: a.readOnlyHint, destructiveHint: a.destructiveHint, idempotentHint: a.idempotentHint, openWorldHint: a.openWorldHint },
+      { readOnlyHint, destructiveHint, idempotentHint, openWorldHint },
+    );
+    assert.equal(a.title, tool.title);
+    ToolSchema.parse(tool);
+  });
+}

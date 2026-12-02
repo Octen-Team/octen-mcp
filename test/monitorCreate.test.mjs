@@ -61,7 +61,7 @@ test("the preview reads every page, writes nothing, and lists matching monitors"
 
 test("page URLs match regardless of scheme, host case and a trailing slash", async () => {
   api({ pages: [[mon("mon_p", { type: "page", query: undefined, urls: ["https://example.com/a"] })]] });
-  const out = await preview({ type: "page", page: { urls: ["http://Example.com/a/"] } });
+  const out = await preview({ type: "page", name: "[t] page", page: { urls: ["http://Example.com/a/"] } });
   assert.match(textOf(out), /mon_p/);
 });
 
@@ -131,7 +131,7 @@ test("monitor_create has no webhook parameter", () => {
 
 test("the preview validates its arguments against monitor_create's schema", async () => {
   const calls = api();
-  const out = await preview({ type: "topic", topic: { query: "x".repeat(501) } });
+  const out = await preview({ type: "topic", name: "[t] long", topic: { query: "x".repeat(501) } });
   assert.equal(out.isError, true);
   assert.match(textOf(out), /at most 500/);
   assert.equal(calls.length, 0);

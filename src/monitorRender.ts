@@ -74,6 +74,7 @@ export function renderRuns(data: any): string {
 function itemLines(e: any): string[] {
   const lines = [`- [${e.change_status}] ${e.title ?? e.url ?? ""}`];
   if (e.title && e.url) lines.push(`  ${e.url}`);
+  if (e.detected_at || e.run_id) lines.push(`  detected ${e.detected_at ?? ""}${e.run_id ? ` in ${e.run_id}` : ""}`.trimEnd());
   const changed = Object.entries(e.changed ?? {}).filter(([, c]: [string, any]) => c?.changed !== false);
   for (const [k, c] of changed as [string, any][]) lines.push(`  ${k}: ${show(c?.previous)} → ${show(c?.current)}`);
   if (!changed.length && e.fields) {

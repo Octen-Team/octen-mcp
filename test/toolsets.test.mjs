@@ -81,7 +81,9 @@ function stdioList(env) {
     child.on("exit", (code) => { if (code) { clearTimeout(timer); resolve({ code, err }); } });
     child.stdout.on("data", (d) => {
       out += d;
-      for (const line of out.split("\n")) {
+      const lines = out.split("\n");
+      out = lines.pop();
+      for (const line of lines) {
         if (!line.trim()) continue;
         const msg = JSON.parse(line);
         if (msg.id === 2) { clearTimeout(timer); child.kill(); resolve({ names: msg.result.tools.map((t) => t.name) }); }
@@ -118,7 +120,7 @@ test("the confirmation token never reaches the log", async () => {
   await new Promise((r) => up.listen(0, r));
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: SECRET, OCTEN_MCP_LOG: "json", OCTEN_API_URL: `http://127.0.0.1:${up.address().port}` });
   try {
-    const args = { type: "topic", topic: { query: "q" }, schedule: { interval: "30d" } };
+    const args = { type: "topic", name: "[t] log", topic: { query: "q" }, schedule: { interval: "30d" } };
     const pv = await callTool(srv.port, "", "monitor_preview", { tool: "monitor_create", arguments: args });
     const token = pv.msg.result.content[0].text.match(/confirm_token: (\S+)/)[1];
     const done = await callTool(srv.port, "", "monitor_create", { ...args, confirm_token: token });

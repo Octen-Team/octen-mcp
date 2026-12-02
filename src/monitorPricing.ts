@@ -23,12 +23,13 @@ export function estimateCost(p: { type: "topic" | "page"; urls?: number; schedul
   const unit = p.type === "page"
     ? `page: $3 per 1,000 runs per URL, ${units} URL(s)`
     : "topic: $2 per 1,000 runs";
+  const run = `$${perRun.toFixed(3)}`;
   if (p.schedule?.cron) {
-    return `Estimated cost: ${dollars(perRun)} per run (${unit}); how many runs depends on the cron expression. ${RULES}`;
+    return `Estimated cost: ${run} per run (${unit}); how many runs depends on the cron expression. ${RULES}`;
   }
   const interval = p.schedule?.interval;
   const minutes = intervalMinutes(interval ?? "1h");
-  if (minutes === null) return `Estimated cost: ${dollars(perRun)} per run (${unit}). ${RULES}`;
+  if (minutes === null) return `Estimated cost: ${run} per run (${unit}). ${RULES}`;
   const runs = Math.floor(MINUTES_PER_30_DAYS / minutes);
   const lead = interval ? `every ${interval}` : "every 1h (the default when no schedule is given)";
   return `Estimated cost: ${lead} is about ${runs} runs per 30 days, about ${dollars(runs * perRun)} ` +

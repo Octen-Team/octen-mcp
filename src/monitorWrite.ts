@@ -85,7 +85,7 @@ export const monitorCreateTool: Tool = {
       ...sharedSettingProps,
       ...confirmTokenProp,
     },
-    required: ["type"],
+    required: ["type", "name"],
   },
 };
 
@@ -121,6 +121,8 @@ export function normalizeUrl(u: string): string {
 }
 
 function matchesRequest(m: any, args: Record<string, any>): boolean {
+  // Same name counts too: a create replayed after its monitor's topic was edited still carries the name.
+  if (args.name && m.name === args.name) return true;
   if (args.type === "topic" && args.topic?.query) {
     const q = m.query ?? m.topic?.query;
     return typeof q === "string" && normalizeTopic(q) === normalizeTopic(args.topic.query);
@@ -148,6 +150,11 @@ async function listAll(ctx: HandlerContext | undefined): Promise<{ ok: true; mon
 const matchFingerprint = (ids: string[]) => fingerprintOf({ ids: [...ids].sort() });
 
 // ---- shared helpers ------------------------------------------------------------
+
+/** A 2xx write reply without the expected result says nothing about whether it was applied. */
+function incomplete(what: string, check: string): string {
+  return `${LABEL}: the reply reported success but carried no ${what}; the request may already have taken effect. ${check}`;
+}
 
 export function keyOf(ctx: HandlerContext | undefined): string | undefined {
   return ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
@@ -218,7 +225,9 @@ function describeCreate(a: Record<string, any>): string[] {
   if (t.exclude_domains?.length) lines.push(`Excluded domains: ${t.exclude_domains.join(", ")}`);
   for (const k of ["highlight", "full_content", "include_images"]) if (t[k] !== undefined) lines.push(`${k}: ${JSON.stringify(t[k])}`);
   const fields = a.topic?.output_schema ?? a.page?.output_schema ?? [];
-  if (fields.length) lines.push(`Fields: ${fields.map((f: any) => `${f.field_name} (${f.field_type})`).join(", ")}`);
+  if (fields.length) {
+    lines.push(`Fields: ${fields.map((f: any) => `${f.field_name} (${f.field_type}${f.field_desc ? `: ${f.field_desc}` : ""})`).join("; ")}`);
+  }
   if (a.metadata) lines.push(`Metadata: ${JSON.stringify(a.metadata)}`);
   if (a.name) lines.push(`Name: ${a.name}`);
   lines.push(`Condition: ${a.condition ?? "(none: every new result or change is an event)"}`);
@@ -240,8 +249,8 @@ async function previewCreate(args: Record<string, any>, ctx: HandlerContext | un
   lines.push("The first run starts right away and is billed; it records a baseline.");
   lines.push(`${listed.monitors.length} monitors in use (the documented limit is ${ACCOUNT_LIMIT} per account).`);
   lines.push(matching.length
-    ? `Existing monitors that watch the same thing (ask the user whether to reuse one): ${matching.map((m) => `${m.monitor_id} (${m.name ?? ""}, ${m.status})`).join("; ")}`
-    : "No existing monitor watches the same topic or pages.");
+    ? `Existing monitors with the same topic, pages or name (ask the user whether to reuse one): ${matching.map((m) => `${m.monitor_id} (${m.name ?? ""}, ${m.status})`).join("; ")}`
+    : "No existing monitor has the same topic, pages or name.");
   // Not enforced here: an account was observed above 30 (2026-12-02), so the API decides.
   if (listed.monitors.length >= ACCOUNT_LIMIT) {
     lines.push("The account is at or over the documented limit; the API may refuse this create with code 400101.");
@@ -268,20 +277,13 @@ export async function handleMonitorCreate(args: Record<string, any>, ctx: Handle
       `(now: ${matching.map((m) => m.monitor_id).join(", ") || "none"}). It may already have been created; ` +
       "check with monitor_get, and call monitor_preview again if a new one is still wanted.");
   }
-  // The token is not single-use: a monitor created since the preview may be this create, edited since.
-  const SKEW_MS = 120_000;
-  const since = listed.monitors.filter((m) => Date.parse(m.created_at ?? "") >= checked.issuedAt - SKEW_MS &&
-    (body.name ? m.name === body.name : m.type === body.type));
-  if (since.length) {
-    return err(`Not created: ${since.map((m) => m.monitor_id).join(", ")} was created after the preview and may be this same request. ` +
-      "Check with monitor_get, and call monitor_preview again if a new one is still wanted.");
-  }
 
   const out = await monitorCall(ctx, {
     method: "POST", path: "/monitors", body, write: true, label: LABEL,
     check: "Call monitor_preview again: it lists a monitor that was in fact created, and a repeat create is refused while it exists.",
   });
   if (!out.ok) return err(out.text);
+  if (!out.data?.monitor_id) return err(incomplete("monitor id", "Call monitor_preview again: it lists a monitor that was in fact created."));
   const first = out.data?.first_run_id ? `\nFirst run: ${out.data.first_run_id} (read it with monitor_run).` : "";
   return ok(`Created.\n${renderMonitor(out.data)}${first}`);
 }
@@ -434,14 +436,16 @@ export async function handleMonitorUpdate(a: Record<string, any>, ctx: HandlerCo
   const check = `Check with monitor_get whether monitor ${a.id} already shows the change before trying again.`;
   if (isPauseOnly(a)) {
     const out = await monitorCall(ctx, { method: "PATCH", path: `/monitors/${encodeId(a.id)}`, body: { status: "paused" }, write: true, label: LABEL, check });
-    return out.ok ? ok(`Paused.\n${renderMonitor(out.data)}`) : err(out.text);
+    if (!out.ok) return err(out.text);
+    return out.data?.monitor_id === a.id ? ok(`Paused.\n${renderMonitor(out.data)}`) : err(incomplete("monitor", check));
   }
   const checked = checkToken("monitor_update", a, ctx, secret);
   if (!checked.ok) return checked.result;
   const re = await recheck(ctx, a.id, checked.fingerprint, "changed");
   if (!re.ok) return re.result;
   const out = await monitorCall(ctx, { method: "PATCH", path: `/monitors/${encodeId(a.id)}`, body: patchBody(a), write: true, label: LABEL, check });
-  return out.ok ? ok(`Updated.\n${renderMonitor(out.data)}`) : err(out.text);
+  if (!out.ok) return err(out.text);
+  return out.data?.monitor_id === a.id ? ok(`Updated.\n${renderMonitor(out.data)}`) : err(incomplete("monitor", check));
 }
 
 export async function handleMonitorDelete(a: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null): Promise<CallToolResult> {
@@ -468,5 +472,6 @@ export async function handleMonitorTrigger(a: Record<string, any>, ctx?: Handler
     check: "Before triggering again, look for a new manual run with monitor_runs.",
   });
   if (!out.ok) return err(out.text);
-  return ok(`Run started: ${out.data?.run_id} (${out.data?.status ?? "queued"}). Read it with monitor_run when it finishes.`);
+  if (!out.data?.run_id) return err(incomplete("run id", "Before triggering again, look for a new manual run with monitor_runs."));
+  return ok(`Run started: ${out.data.run_id} (${out.data?.status ?? "queued"}). Read it with monitor_run when it finishes.`);
 }

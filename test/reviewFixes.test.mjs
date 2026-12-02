@@ -80,7 +80,7 @@ test("the settings fingerprint changes with the webhook URL, not with its secret
 test("the create preview shows domain filters and every other supplied setting", async () => {
   api([], {});
   const text = textOf(await w.handleMonitorPreview({ tool: "monitor_create", arguments: {
-    type: "topic", topic: { query: "q", include_domains: ["example.com"], exclude_domains: ["spam.example"], full_content: { enable: true }, include_images: true },
+    type: "topic", name: "[t] full", topic: { query: "q", include_domains: ["example.com"], exclude_domains: ["spam.example"], full_content: { enable: true }, include_images: true },
     metadata: { team: "growth" },
   } }, ctx, secret));
   for (const s of ["example.com", "spam.example", "full_content", "include_images", "team"]) assert.ok(text.includes(s), s);

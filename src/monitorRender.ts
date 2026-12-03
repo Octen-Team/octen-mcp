@@ -78,7 +78,7 @@ export function renderRuns(data: any): string {
   return [runs.length ? runs.map(runLine).join("\n") : "No runs.", ...more(data)].join("\n");
 }
 
-function itemLines(e: any): string[] {
+function itemLines(e: any, maxChars = FULL_CONTENT_CHARS): string[] {
   const lines = [`- [${e.change_status}] ${e.title ?? e.url ?? ""}`];
   if (e.title && e.url) lines.push(`  ${e.url}`);
   if (e.detected_at || e.run_id) lines.push(`  detected ${e.detected_at ?? ""}${e.run_id ? ` in ${e.run_id}` : ""}`.trimEnd());
@@ -90,19 +90,20 @@ function itemLines(e: any): string[] {
   if (e.highlight) lines.push(`  ${String(e.highlight).slice(0, 500)}`);
   if (e.full_content) {
     const full = String(e.full_content);
-    lines.push(`  full content: ${full.slice(0, FULL_CONTENT_CHARS)}${full.length > FULL_CONTENT_CHARS ? ` … (truncated, ${full.length} characters in all)` : ""}`);
+    lines.push(`  full content: ${full.slice(0, maxChars)}${full.length > maxChars
+      ? ` … (truncated, ${full.length} characters in all; monitor_run with a larger max_chars returns more)` : ""}`);
   }
   const images = (e.images ?? []).map((i: any) => (typeof i === "string" ? i : i?.url)).filter(Boolean);
   if (images.length) lines.push(`  images: ${images.join(", ")}`);
   return lines;
 }
 
-export function renderRun(data: any): string {
+export function renderRun(data: any, maxChars = FULL_CONTENT_CHARS): string {
   const items: any[] = data?.items ?? [];
-  return [UNTRUSTED_CONTENT_LINE, runLine(data ?? {}), ...items.flatMap(itemLines)].join("\n");
+  return [UNTRUSTED_CONTENT_LINE, runLine(data ?? {}), ...items.flatMap((e) => itemLines(e, maxChars))].join("\n");
 }
 
 export function renderEvents(data: any): string {
   const events: any[] = data?.events ?? [];
-  return [UNTRUSTED_CONTENT_LINE, ...(events.length ? events.flatMap(itemLines) : ["No events."]), ...more(data)].join("\n");
+  return [UNTRUSTED_CONTENT_LINE, ...(events.length ? events.flatMap((e) => itemLines(e)) : ["No events."]), ...more(data)].join("\n");
 }

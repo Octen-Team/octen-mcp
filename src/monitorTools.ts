@@ -55,7 +55,8 @@ export const monitorRunsTool = tool("monitor_runs", "List a monitor's runs",
   }, ["id"]);
 
 export const monitorRunTool = tool("monitor_run", "Get one run",
-  "Show one run with every item it checked.", { id, run_id: { type: "string" } }, ["id", "run_id"]);
+  "Show one run with every item it checked. Full content is cut to max_chars per item (default 2000).",
+  { id, run_id: { type: "string" }, max_chars: { type: "integer", minimum: 200, maximum: 100000 } }, ["id", "run_id"]);
 
 export const monitorEventsTool = tool("monitor_events", "List a monitor's events",
   "List what a monitor found: new results or page changes that met its condition. Use this to answer \"what changed?\".",
@@ -90,7 +91,7 @@ export function handleMonitorRuns(args: Record<string, any>, ctx?: HandlerContex
 }
 
 export function handleMonitorRun(args: Record<string, any>, ctx?: HandlerContext): Promise<CallToolResult> {
-  return read(ctx, { path: `/monitors/${encodeId(args.id)}/runs/${encodeId(args.run_id)}` }, renderRun);
+  return read(ctx, { path: `/monitors/${encodeId(args.id)}/runs/${encodeId(args.run_id)}` }, (d) => renderRun(d, args.max_chars));
 }
 
 export function handleMonitorEvents(args: Record<string, any>, ctx?: HandlerContext): Promise<CallToolResult> {

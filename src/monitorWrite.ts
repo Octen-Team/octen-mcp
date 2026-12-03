@@ -115,6 +115,12 @@ export function normalizeTopic(q: string): string {
 }
 
 export function normalizeUrl(u: string): string {
+  // Parsed, so "example.com?x" and "example.com/?x" compare equal; the query keeps its case.
+  try {
+    const url = new URL(/^https?:\/\//i.test(u.trim()) ? u.trim() : `https://${u.trim()}`);
+    const path = url.pathname.length > 1 ? url.pathname.replace(/\/$/, "") : "";
+    return `${url.host}${path}${url.search}`;
+  } catch { /* not a URL: fall back to the textual comparison below */ }
   const s = u.trim().replace(/^https?:\/\//i, "");
   const slash = s.indexOf("/");
   const host = (slash < 0 ? s : s.slice(0, slash)).toLowerCase();
@@ -350,8 +356,12 @@ export function settingsFingerprint(m: any): string {
 
 async function getMonitor(ctx: HandlerContext | undefined, id: string) {
   const got = await monitorCall(ctx, { method: "GET", path: `/monitors/${encodeId(id)}`, write: false, label: LABEL });
-  if (got.ok && got.data?.monitor_id !== id) {
-    return { ok: false as const, text: `${LABEL}: the reply did not describe monitor ${id}; nothing was changed. Try again.` };
+  const m = got.ok ? got.data : undefined;
+  // A record without its settings cannot be shown to the user, so no confirmation may rest on it.
+  const complete = m && typeof m.name === "string" &&
+    ((m.type === "topic" && typeof m.topic?.query === "string") || (m.type === "page" && Array.isArray(m.page?.urls) && m.page.urls.length > 0));
+  if (got.ok && (m?.monitor_id !== id || !complete)) {
+    return { ok: false as const, text: `${LABEL}: the reply did not fully describe monitor ${id}; nothing was changed. Try again.` };
   }
   return got;
 }

@@ -12,7 +12,9 @@ if (process.env.OCTEN_LIVE_MONITOR !== "1" || !KEY) {
   console.log("skipped: set OCTEN_LIVE_MONITOR=1 and OCTEN_API_KEY");
   process.exit(0);
 }
-const API = process.env.OCTEN_API_URL ?? "https://api.octen.ai";
+const SEARCH_API = process.env.OCTEN_API_URL ?? "https://api.octen.ai";
+// Direct checks and cleanup go where the server sends monitor calls.
+const API = (process.env.OCTEN_MONITOR_API_URL ?? "").replace(/\/+$/, "") || SEARCH_API;
 const STAMP = `${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
 const NAME = `[sdk-live] mcp ${STAMP}`;
 let failures = 0;
@@ -62,7 +64,7 @@ async function waitIdle(id) {
   return false;
 }
 
-const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: randomBytes(32).toString("hex"), OCTEN_API_URL: API });
+const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: randomBytes(32).toString("hex"), OCTEN_API_URL: SEARCH_API, OCTEN_MONITOR_API_URL: API });
 const port = srv.port;
 try {
   const createArgs = { type: "topic", name: NAME, topic: { query: `octen mcp live probe ${STAMP}` }, schedule: { interval: "30d" } };

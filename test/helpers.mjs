@@ -9,9 +9,9 @@ import path from "node:path";
 
 export const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "httpServer.js");
 
-/** process.env without the settings that change the tool roster; tests that need them pass them. */
+/** process.env without the settings that change the roster or where monitor calls go; tests that need them pass them. */
 export function ambientEnv() {
-  const { OCTEN_MCP_CONFIRM_SECRET, OCTEN_TOOLSETS, OCTEN_READ_ONLY, OCTEN_ENABLE_BETA_TOOLS, ...rest } = process.env;
+  const { OCTEN_MCP_CONFIRM_SECRET, OCTEN_TOOLSETS, OCTEN_READ_ONLY, OCTEN_ENABLE_BETA_TOOLS, OCTEN_MONITOR_API_URL, ...rest } = process.env;
   return rest;
 }
 

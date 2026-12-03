@@ -829,6 +829,7 @@ cap does nothing about many concurrent ones.
 |---|---|---|---|
 | `OCTEN_API_KEY` | yes | — | |
 | `OCTEN_API_URL` | no | `https://api.octen.ai` | |
+| `OCTEN_MONITOR_API_URL` | no | `OCTEN_API_URL` | Origin for the `monitor_*` tools only. Set it when the server calls services directly and `/monitors` is served by a different service than the search endpoints; leave it unset when `OCTEN_API_URL` is `https://api.octen.ai`. |
 | `OCTEN_ENABLE_BETA_TOOLS` | no | on | Set to `false`/`0`/`off`/`no` to hide the Beta `video_search` tool from discovery. `image_search` was covered by this switch until the API opened it to every account. |
 | `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` | no | — | Honoured since 0.4.0. Node's built-in `fetch` ignores these by default, so before 0.4.0 the server could not reach the API from behind a proxy even when every other tool on the machine could. **Set them explicitly in your client config** — see below; most MCP clients do not pass your shell environment through. |
 | `OCTEN_KEEP_ALIVE_MS` | no | `60000` | How long an idle connection is kept for reuse. undici's own default of 4s meant nearly every call re-paid a full TLS handshake (~515ms measured). 60s is measured against `api.octen.ai`, which closes idle connections between 60s and 90s — staying under that means we always release first, instead of dispatching onto a socket the origin has already closed. Re-measure if you point `OCTEN_API_URL` elsewhere. |

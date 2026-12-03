@@ -9,12 +9,18 @@ import path from "node:path";
 
 export const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "httpServer.js");
 
+/** process.env without the settings that change the tool roster; tests that need them pass them. */
+export function ambientEnv() {
+  const { OCTEN_MCP_CONFIRM_SECRET, OCTEN_TOOLSETS, OCTEN_READ_ONLY, OCTEN_ENABLE_BETA_TOOLS, ...rest } = process.env;
+  return rest;
+}
+
 /** Start the HTTP server on an ephemeral port; resolve { port, stop, stderr() }. */
 export function startHttp(env = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [SERVER], {
       env: {
-        ...process.env, PORT: "0",
+        ...ambientEnv(), PORT: "0",
         HTTPS_PROXY: "", https_proxy: "", HTTP_PROXY: "", http_proxy: "",
         ...env,
       },

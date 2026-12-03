@@ -40,7 +40,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-import { createOctenServer, VERSION, AVAILABLE_TOOL_NAMES, KNOWN_TOOL_NAMES } from "./server.js";
+import {
+  createOctenServer, VERSION, AVAILABLE_TOOL_NAMES as AVAILABLE_ALL, KNOWN_TOOL_NAMES, parseToolsets, parseReadOnly, secretFor, type ToolGroup, NEEDS_SECRET,
+} from "./server.js";
 import { logEvent, envInt, forwardableHeaders } from "./http.js";
 import {
   looksLikeAccessToken, apiKeyFromAccessToken,
@@ -365,13 +367,33 @@ function apiKeyFrom(req: IncomingMessage): string | undefined {
  * naming one reads exactly like naming a tool that does not exist — a
  * selection cannot be used to re-enable them.
  */
-function parseToolSelection(query: URLSearchParams): { tools?: readonly string[] } | { error: string } {
+type ToolSelection = { tools?: readonly string[]; toolsets?: readonly ToolGroup[]; readOnly: boolean };
+
+/** `?tools=`, `?toolsets=` and `?read_only=` together; see {@link parseToolNames} for `tools`. */
+function parseToolSelection(query: URLSearchParams): ToolSelection | { error: string } {
+  const ro = parseReadOnly(query.get("read_only"));
+  if ("error" in ro) return ro;
+  const names = parseToolNames(query, secretFor("http") === null, ro.readOnly);
+  if ("error" in names) return names;
+  const groups = parseToolsets(query.get("toolsets"));
+  if ("error" in groups) return groups;
+  return { tools: names.tools, toolsets: groups.toolsets, readOnly: ro.readOnly };
+}
+
+function parseToolNames(query: URLSearchParams, writesOff = false, readOnly = false): { tools?: readonly string[] } | { error: string } {
   const raw = query.get("tools");
   // Absent, or present-but-empty (`?tools=`): no selection, serve everything.
   if (raw === null || raw.trim() === "") return {};
 
   const asked = raw.split(",").map((s) => s.trim()).filter((s) => s !== "");
-  const rejected = asked.filter((n) => !AVAILABLE_TOOL_NAMES.includes(n));
+  // Without the confirmation secret the write tools cannot be served; say so rather than come up empty.
+  const AVAILABLE_TOOL_NAMES = writesOff ? AVAILABLE_ALL.filter((n) => n !== NEEDS_SECRET) : AVAILABLE_ALL;
+  if (writesOff && !readOnly && asked.includes(NEEDS_SECRET)) {
+    return { error: `"${NEEDS_SECRET}" cannot be served: it needs a signed confirmation and OCTEN_MCP_CONFIRM_SECRET ` +
+      `is not set on this deployment. Available: ${AVAILABLE_TOOL_NAMES.join(", ")}.` };
+  }
+  const known = writesOff && readOnly ? AVAILABLE_ALL : AVAILABLE_TOOL_NAMES;
+  const rejected = asked.filter((n) => !known.includes(n));
   if (rejected.length > 0) {
     // Both are refused, but not for the same reason, and saying so is the
     // whole point: a real tool name that this deployment does not serve is not
@@ -717,6 +739,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
 
   logEvent("http_request", {
     tools: selection.tools ? selection.tools.join(",") : undefined,
+    toolsets: selection.toolsets ? selection.toolsets.join(",") : undefined,
+    read_only: selection.readOnly || undefined,
     key_prefix: apiKey ? keyFingerprint(apiKey) : undefined,
     ua: (req.headers["user-agent"] ?? "").toString().slice(0, 60) || undefined,
   },
@@ -734,6 +758,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     getForwardHeaders: () => forwarded,
     transport: "http",
     tools: selection.tools,
+    toolsets: selection.toolsets,
+    readOnly: selection.readOnly,
   });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on("close", () => {
@@ -875,5 +901,6 @@ httpServer.listen(PORT, () => {
   const actual = (httpServer.address() as { port: number }).port;
   // stderr, like every other diagnostic — stdout stays silent even though this
   // transport doesn't use it, so log-scraping setups behave the same for both.
+  secretFor("http");
   console.error(`[octen-mcp] v${VERSION} HTTP transport listening on :${actual}/mcp`);
 });

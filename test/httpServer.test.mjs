@@ -32,13 +32,17 @@ test("initialize succeeds without a credential (auth is enforced at call time)",
   } finally { srv.stop(); }
 });
 
-test("tools/list succeeds without a credential and shows all eleven tools", async () => {
+test("tools/list succeeds without a credential and shows every tool this deployment serves", async () => {
   const srv = await startHttp();
   try {
     const { msg } = await rpc(srv.port, { jsonrpc: "2.0", id: 2, method: "tools/list" });
     assert.deepEqual(
       msg.result.tools.map((t) => t.name).sort(),
-      ["broad_search", "business_search", "design_search", "extract", "image_search", "news_search", "place_search", "premier_search", "pulse_search", "search", "video_search"]
+      // No confirmation secret in this deployment: every monitor tool except monitor_delete.
+      ["broad_search", "business_search", "design_search", "extract", "image_search",
+        "monitor_create", "monitor_events", "monitor_get", "monitor_list", "monitor_preview", "monitor_run", "monitor_runs",
+        "monitor_trigger", "monitor_update",
+        "news_search", "place_search", "premier_search", "pulse_search", "search", "video_search"]
     );
   } finally { srv.stop(); }
 });

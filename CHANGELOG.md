@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] — 2026-12-02
+
+### Added
+
+- **Monitor tools**: `monitor_list`, `monitor_get`, `monitor_runs`,
+  `monitor_run`, `monitor_events`, `monitor_preview`, `monitor_create`,
+  `monitor_update`, `monitor_delete` and `monitor_trigger`, covering the
+  Monitor API.
+- **Guarded monitor writes.** Every write tool is annotated for the client's
+  approval. `monitor_create` refuses when a monitor with the same topic, pages
+  or name exists, unless `allow_duplicate`. `monitor_delete` needs a signed
+  `confirm_token` from `monitor_preview` (10 minutes, bound to the monitor and
+  the key) and re-checks the monitor before deleting. `monitor_preview` also
+  shows the effect and cost of a create or change beforehand.
+- **Tool groups and read-only mode**: `?toolsets=search,monitor` and
+  `?read_only=true` over HTTP, `OCTEN_TOOLSETS` and `OCTEN_READ_ONLY` under
+  stdio. Without `OCTEN_MCP_CONFIRM_SECRET` an HTTP deployment does not serve
+  `monitor_delete`.
+
+### Changed
+
+- Writes are retried only when the connection was never established; reads
+  keep the single retry on connection-level failures.
+- Monitor tool results never contain a webhook signing secret, and webhooks
+  cannot be set through these tools.
+
 ## [0.8.1] — 2026-11-23
 
 ### Added

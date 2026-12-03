@@ -63,6 +63,7 @@ What each tool costs on a plan:
 | `search` | Included, unlimited |
 | `image_search` | Included up to the monthly quota, then pay-as-you-go |
 | `premier_search`, `news_search`, `pulse_search`, `broad_search`, `place_search`, `business_search`, `design_search`, `extract`, `video_search` | Pay-as-you-go, billed per call |
+| `monitor_*` | Pay-as-you-go: each monitor run is billed ($2 per 1,000 runs for a topic monitor, $3 per 1,000 runs per URL for a page monitor; runs with no change count, skipped and failed runs are free) |
 
 `full_content` is billed separately from the call, per result, on every tool that offers it. Pay-as-you-go, the first results of each search are free and only the ones beyond that allowance are billed; a Search Plan does not cover full content and has no free allowance. The rates and the allowance for each tool are on the pricing page.
 
@@ -75,7 +76,7 @@ Subscribe at [octen.ai/pricing](https://octen.ai/pricing?channel=gh-mcp).
 You need an `OCTEN_API_KEY` from [octen.ai](https://octen.ai) — or nothing at
 all, if your client signs in over OAuth (see [Signing in instead](#signing-in-instead)).
 
-**Two ways to connect.** Both serve the same eleven tools.
+**Two ways to connect.** Both serve the same tools: eleven that search and read the web, and ten that manage [monitors](#monitors).
 
 | | Endpoint | When |
 |---|---|---|
@@ -287,6 +288,11 @@ narrowing the set is a real saving when you only need one or two. An unknown
 name is refused with a `400` listing the valid ones, rather than a connection
 that quietly comes up short.
 
+`?toolsets=search` or `?toolsets=monitor` selects a whole group (with `tools`,
+the union of both). `?read_only=true` hides every tool that changes anything,
+and `monitor_preview`, even if named. Under stdio the same switches are the
+`OCTEN_TOOLSETS` and `OCTEN_READ_ONLY` environment variables.
+
 ## Run it locally instead
 
 ```json
@@ -339,8 +345,9 @@ all — see the per-client sections above.
 `application/json` and `text/event-stream`. Clients do this for you; hand-rolled
 `curl` probes usually do not, and the resulting 406 looks like an auth failure.
 
-**`400` mentioning `tools`.** A name in `?tools=` is not one this deployment
-serves. The error lists the ones that are.
+**`400` mentioning `tools`, `toolsets` or `read_only`.** A name in `?tools=` is
+not one this deployment serves, a group in `?toolsets=` is not `search` or
+`monitor`, or `read_only` is not `true` / `false`. The error lists the valid values.
 
 **A tool errors with `code=403 … beta access`.** `video_search` is in Beta and enabled per account; the message says how to
 request it.
@@ -366,7 +373,9 @@ request; it is the one an engineer can look up.
 | `design_search` | Screenshots of real web pages, page sections, app screens and slides, each with its design values (colours, fonts, sizes) and, for page sections, the HTML; web pages on the same query alongside | building or restyling a UI or a deck from real references |
 | `video_search` | _In Beta — contact us for beta access._ Search the web for videos by text query | finding videos, clips, footage |
 
-These eleven are the whole surface, on purpose. Embeddings, chat completions,
+The monitor tools are listed under [Monitors](#monitors).
+
+These are the whole surface, on purpose. Embeddings, chat completions,
 Answer and Research are Octen APIs that this server deliberately does not
 expose — reach them through the [Python SDK](https://pypi.org/project/octen/)
 or the [CLI](https://www.npmjs.com/package/@octen.ai/cli). A tool an agent can
@@ -379,6 +388,46 @@ Reference docs:
 - Web Search Premier: [docs.octen.ai/api-reference/search-premier](https://docs.octen.ai/api-reference/search-premier)
 - Design Search: [docs.octen.ai/api-reference/design-search](https://docs.octen.ai/api-reference/design-search)
 - Extract: [docs.octen.ai/api-reference/extract](https://docs.octen.ai/api-reference/extract)
+
+### Monitors
+
+A monitor watches a topic (new results) or up to 10 pages (changes) on a
+schedule and records an event when a change meets a plain-language condition.
+Monitors keep running and are billed per run. Every write tool is annotated so
+clients ask before it runs; deleting, which can't be undone, also needs a
+preview the user has seen.
+
+| Tool | What it does |
+|---|---|
+| `monitor_list`, `monitor_get` | List monitors, or show one with its settings and last run |
+| `monitor_runs`, `monitor_run` | A monitor's runs (counts, cost, skip and failure reasons), or one run with its items |
+| `monitor_events` | What a monitor found: new results or page changes that met its condition |
+| `monitor_preview` | Shows what a create, change or delete would do and cost, changing nothing. Required before a delete (returns its `confirm_token`), optional otherwise |
+| `monitor_create` | Create a monitor; refused when one with the same topic, pages or name exists, unless `allow_duplicate`. The first run starts right away |
+| `monitor_update` | Change, pause or resume a monitor |
+| `monitor_delete` | Delete a monitor (needs `confirm_token` from `monitor_preview`); it can't be undone |
+| `monitor_trigger` | Run a monitor once now; each run is billed |
+
+**How writes are guarded.** Create, change, pause, resume and run-now rely on
+the client's approval prompt, driven by the tool annotations (a client set to
+"always allow" these tools skips that prompt). A create is refused when a
+monitor with the same topic, pages or name already exists, so a create whose
+reply was lost is not repeated; `allow_duplicate: true` overrides that when the
+user wants another. A delete needs `monitor_preview` first: it shows the
+monitor and returns a signed `confirm_token`, valid for 10 minutes and only for
+that monitor and key. Before deleting, the server reads the monitor again and
+refuses if it changed since the preview. The token proves a preview was made;
+showing it to the user is the agent's job.
+
+**Webhooks** are not set through these tools: their signing secret would land
+in the conversation. Add one with the [CLI](https://www.npmjs.com/package/@octen.ai/cli)
+(`octen monitor update <id> --webhook <url>`); `monitor_update` can still
+remove one (`clear: ["webhook"]`). No tool result ever contains a secret.
+
+**Writes are not retried** once they may have reached the API; an uncertain
+result says how to check (`monitor_get`, `monitor_list`, `monitor_runs`).
+
+Reference: [docs.octen.ai/capabilities/monitor](https://docs.octen.ai/capabilities/monitor).
 
 ### Parameters
 
@@ -788,6 +837,9 @@ cap does nothing about many concurrent ones.
 | `OCTEN_RETRY` | no | on | Set to `false`/`0`/`off`/`no` to disable the single automatic retry on connection-level failures. Retries cost quota when the original request had in fact reached the server. |
 | `OCTEN_HTTP2` | no | off | Opt into HTTP/2. Measured no faster for the usual one-request-at-a-time pattern, and not reliable through every CONNECT proxy — worth trying if you issue many tool calls in parallel. |
 | `OCTEN_MCP_DEBUG` | no | off | Request tracing on **stderr** (stdout carries MCP framing). See below. |
+| `OCTEN_MCP_CONFIRM_SECRET` | for `monitor_delete` over HTTP | — | Signs the confirmation tokens `monitor_delete` requires. At least 32 bytes; every replica of one deployment must share the value. Unset over HTTP, `monitor_delete` is not served (the other monitor tools are); unset under stdio, a random per-process secret is used. |
+| `OCTEN_TOOLSETS` | no | all groups | stdio only (over HTTP use `?toolsets=`). Comma list of tool groups to serve: `search`, `monitor`. |
+| `OCTEN_READ_ONLY` | no | off | stdio only (over HTTP use `?read_only=true`). `true`/`1` hides every tool that changes anything, and `monitor_preview`. |
 
 ### Remote HTTP form only
 

@@ -410,3 +410,40 @@ test("legacy: no tool advertises include_videos outside extract", () => {
       `extract documents ${f} — removing it would be the opposite error`);
   }
 });
+
+// Monitor API reference (docs.octen.ai/api-reference/post-monitor, patch-monitor,
+// get-monitors, get-monitor-runs, get-monitor-events), transcribed 2026-12-02.
+const mRead = await import("../dist/monitorTools.js");
+const mWrite = await import("../dist/monitorWrite.js");
+const monitorAt = (schema, path) => path.split(".").reduce((s, k) => (k === "[]" ? s.items : s.properties[k]), schema);
+
+const MONITOR_LIMITS = [
+  [mWrite.monitorCreateTool, "topic.query", { maxLength: 500 }],
+  [mWrite.monitorCreateTool, "topic.include_domains", { maxItems: 1200 }],
+  [mWrite.monitorCreateTool, "topic.include_domains.[]", { maxLength: 60 }],
+  [mWrite.monitorCreateTool, "topic.highlight.max_tokens", { minimum: 100, maximum: 20000 }],
+  [mWrite.monitorCreateTool, "topic.full_content.max_tokens", { minimum: 100, maximum: 100000 }],
+  [mWrite.monitorCreateTool, "topic.output_schema", { maxItems: 20 }],
+  [mWrite.monitorCreateTool, "topic.output_schema.[].field_name", { maxLength: 64 }],
+  [mWrite.monitorCreateTool, "topic.output_schema.[].field_desc", { maxLength: 500 }],
+  [mWrite.monitorCreateTool, "page.urls", { minItems: 1, maxItems: 10 }],
+  [mWrite.monitorCreateTool, "page.urls.[]", { maxLength: 2048 }],
+  [mWrite.monitorCreateTool, "name", { maxLength: 256 }],
+  [mWrite.monitorCreateTool, "condition", { maxLength: 1000 }],
+  [mWrite.monitorCreateTool, "email.to", { minItems: 1, maxItems: 5 }],
+  [mWrite.monitorCreateTool, "metadata", { maxProperties: 8 }],
+  [mWrite.monitorUpdateTool, "page.urls", { minItems: 1, maxItems: 10 }],
+  [mWrite.monitorUpdateTool, "metadata", { maxProperties: 8 }],
+  [mRead.monitorListTool, "limit", { minimum: 1, maximum: 100 }],
+  [mRead.monitorListTool, "page_no", { minimum: 1, maximum: 10000 }],
+  [mRead.monitorRunsTool, "limit", { minimum: 1, maximum: 100 }],
+  [mRead.monitorEventsTool, "limit", { minimum: 1, maximum: 20 }],
+];
+
+test("monitor tool limits match the Monitor API reference", () => {
+  for (const [tool, path, want] of MONITOR_LIMITS) {
+    const s = monitorAt(tool.inputSchema, path);
+    for (const [k, v] of Object.entries(want)) assert.equal(s?.[k], v, `${tool.name} ${path} ${k}`);
+  }
+  assert.equal(mWrite.monitorCreateTool.inputSchema.properties.metadata.additionalProperties.maxLength, 512);
+});

@@ -9,11 +9,22 @@
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
-import { createOctenServer, VERSION } from "./server.js";
+import { createOctenServer, parseReadOnly, parseToolsets, VERSION } from "./server.js";
+
+const toolsets = parseToolsets(process.env.OCTEN_TOOLSETS);
+const readOnly = parseReadOnly(process.env.OCTEN_READ_ONLY);
+for (const parsed of [toolsets, readOnly]) {
+  if ("error" in parsed) {
+    console.error(`[octen-mcp] ${parsed.error.replace("read_only", "OCTEN_READ_ONLY")}`);
+    process.exit(1);
+  }
+}
 
 const server = createOctenServer({
   getApiKey: () => process.env.OCTEN_API_KEY,
   transport: "stdio",
+  toolsets: "toolsets" in toolsets ? toolsets.toolsets : undefined,
+  readOnly: "readOnly" in readOnly ? readOnly.readOnly : false,
 });
 
 async function main() {

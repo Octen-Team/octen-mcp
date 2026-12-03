@@ -11,7 +11,7 @@ export const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), ".
 
 /** process.env without the settings that change the tool roster; tests that need them pass them. */
 export function ambientEnv() {
-  const { OCTEN_MCP_CONFIRM_SECRET, OCTEN_TOOLSETS, OCTEN_READ_ONLY, ...rest } = process.env;
+  const { OCTEN_MCP_CONFIRM_SECRET, OCTEN_TOOLSETS, OCTEN_READ_ONLY, OCTEN_ENABLE_BETA_TOOLS, ...rest } = process.env;
   return rest;
 }
 

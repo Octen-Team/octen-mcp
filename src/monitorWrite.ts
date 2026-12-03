@@ -287,16 +287,20 @@ export async function handleMonitorCreate(args: Record<string, any>, ctx?: Handl
   const badSchedule = scheduleProblem(body.schedule);
   if (badSchedule) return err(badSchedule);
   // Same name counts as a match, so a retried create whose reply was lost cannot add a second monitor.
-  const listed = await listAll(ctx);
-  if (!listed.ok) return err(listed.text);
-  const matching = listed.monitors.filter((m) => matchesRequest(m, body));
-  if (matching.length && allow_duplicate !== true) {
-    return err(`Not created: existing monitors have the same topic, pages or name: ${listMatches(matching)}. ` +
-      "Offer to reuse one; if the user wants another anyway, call again with allow_duplicate: true.");
+  if (allow_duplicate !== true) {
+    const listed = await listAll(ctx);
+    if (!listed.ok) return err(listed.text);
+    const matching = listed.monitors.filter((m) => matchesRequest(m, body));
+    if (matching.length) {
+      return err(`Not created: existing monitors have the same topic, pages or name: ${listMatches(matching)}. ` +
+        "Offer to reuse one; if the user wants another anyway, call again with allow_duplicate: true.");
+    }
   }
   const out = await monitorCall(ctx, {
     method: "POST", path: "/monitors", body, write: true, label: LABEL,
-    check: "Check with monitor_list (name filter) before trying again; a repeat create is refused while a same-name monitor exists.",
+    check: allow_duplicate === true
+      ? "Check with monitor_list (name filter) before trying again; with allow_duplicate a repeat would add another monitor."
+      : "Check with monitor_list (name filter) before trying again; a repeat create is refused while a same-name monitor exists.",
   });
   if (!out.ok) return err(out.text);
   if (!out.data?.monitor_id) return err(incomplete("monitor id", "Check with monitor_list (name filter) before trying again."));
@@ -320,7 +324,7 @@ export const monitorUpdateTool: Tool = {
   inputSchema: {
     type: "object",
     properties: {
-      id: { type: "string" },
+      id: { type: "string", minLength: 1 },
       status: { type: "string", enum: ["active", "paused"] },
       topic: { type: "object", properties: topicProps },
       page: { type: "object", properties: pageProps },
@@ -339,7 +343,7 @@ export const monitorDeleteTool: Tool = {
     "Delete a monitor the user named; it stops its runs and can't be undone. First call monitor_preview, show the preview, " +
     "end your reply and wait: the user asking to delete is not the confirmation, their reply to the preview is. " +
     "Then call with the confirm_token.",
-  inputSchema: { type: "object", properties: { id: { type: "string" }, ...confirmTokenProp }, required: ["id"] },
+  inputSchema: { type: "object", properties: { id: { type: "string", minLength: 1 }, ...confirmTokenProp }, required: ["id"] },
 };
 
 export const monitorTriggerTool: Tool = {
@@ -347,7 +351,7 @@ export const monitorTriggerTool: Tool = {
   title: "Run a monitor now",
   annotations: { title: "Run a monitor now", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   description: "Run a monitor once now, outside its schedule. Each run is billed: don't trigger just to look again; read monitor_events instead.",
-  inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  inputSchema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"] },
 };
 
 /** The settings a preview showed, as a digest; any change before the write refuses it. */
@@ -362,7 +366,7 @@ async function getMonitor(ctx: HandlerContext | undefined, id: string) {
   const got = await monitorCall(ctx, { method: "GET", path: `/monitors/${encodeId(id)}`, write: false, label: LABEL });
   const m = got.ok ? got.data : undefined;
   // A record without its settings cannot be shown to the user, so no confirmation may rest on it.
-  const complete = m && typeof m.name === "string" && typeof m.status === "string" &&
+  const complete = m && typeof m.status === "string" &&
     m.schedule && (typeof m.schedule.interval === "string" || typeof m.schedule.cron === "string") &&
     ((m.type === "topic" && typeof m.topic?.query === "string") || (m.type === "page" && Array.isArray(m.page?.urls) && m.page.urls.length > 0));
   if (got.ok && (m?.monitor_id !== id || !complete)) {
@@ -470,10 +474,14 @@ async function recheck(ctx: HandlerContext | undefined, id: string, fingerprint:
 export async function handleMonitorUpdate(a: Record<string, any>, ctx?: HandlerContext): Promise<CallToolResult> {
   const conflict = conflictingClear(a) ?? scheduleProblem(a.schedule);
   if (conflict) return err(conflict);
+  if (!Object.keys(patchBody(a)).length) return err("Invalid arguments for `monitor_update`: nothing to change; give at least one field, status or clear entry.");
   const check = `Check with monitor_get whether monitor ${a.id} already shows the change before trying again.`;
   const out = await monitorCall(ctx, { method: "PATCH", path: `/monitors/${encodeId(a.id)}`, body: patchBody(a), write: true, label: LABEL, check });
   if (!out.ok) return err(out.text);
   if (out.data?.monitor_id !== a.id) return err(incomplete("monitor", check));
+  if (a.status && out.data.status !== a.status) {
+    return err(`Outcome unknown: the reply shows status ${out.data.status}, not ${a.status}. ${check}`);
+  }
   const verb = a.status === "paused" ? "Paused." : a.status === "active" ? "Resumed." : "Updated.";
   const notes = [
     ...REPLACED_WHOLE.filter(([, get]) => get(a) !== undefined).map(([path]) => `${path} was replaced as a whole; values not listed were dropped.`),

@@ -20,14 +20,14 @@ const MONITOR_TIMEOUT_SEC = 30;
 /** One actionable sentence per error code, checked against the API reference on 2026-12-02. */
 export const MONITOR_HINTS: Record<number, string> = {
   400104: "The shortest schedule interval is 5m.",
-  400101: "The account already has the maximum of 30 monitors; delete one it no longer needs, or reuse an existing one.",
+  400101: "The account is at the documented limit of 30 monitors; delete one it no longer needs, or reuse an existing one.",
   400107: "A required field is missing or a value is invalid; fix the arguments and try again.",
   403: "The account balance is too low; top up first. A monitor paused for low balance stays paused after a top-up until it is resumed.",
   404101: "No monitor with this id; check the id with monitor_list.",
   404102: "No run with this id for this monitor; check it with monitor_runs.",
   409101: "The previous run is still queued or running; wait for it to finish.",
   409102: "Another request changed the monitor at the same time; read it again with monitor_get and preview the change again.",
-  409103: "The monitor is paused; resume it first (resuming needs a confirmed monitor_update).",
+  409103: "The monitor is paused; resume it first (ask the user, then monitor_update with status active).",
   429101: "Less than 3 seconds since this monitor's last manual run; wait 3 seconds and try again.",
 };
 
@@ -92,7 +92,7 @@ export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorR
       return {
         ok: false,
         uncertain: true,
-        text: `${e.message}. The request may already have taken effect; do not send it again blindly. ` +
+        text: `Outcome unknown: ${e.message}. The request may already have taken effect; do not send it again blindly. ` +
           (req.check ?? "Check the current state with monitor_get or monitor_list first."),
       };
     }
@@ -106,7 +106,7 @@ export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorR
     const text = bodyReadFailure(req.label, resp, e);
     // A torn body after a write is as uncertain as a reset: the API may have acted on it.
     return req.write
-      ? { ok: false, uncertain: true, text: `${text}. The request may already have taken effect. ${req.check ?? ""}`.trim() }
+      ? { ok: false, uncertain: true, text: `Outcome unknown: ${text}. The request may already have taken effect. ${req.check ?? ""}`.trim() }
       : { ok: false, text };
   }
 
@@ -117,7 +117,7 @@ export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorR
   if (failure && ambiguous) {
     return {
       ok: false, uncertain: true, code: failure.code,
-      text: `${failure.text}. The request may already have taken effect; do not send it again blindly. ` +
+      text: `Outcome unknown: ${failure.text}. The request may already have taken effect; do not send it again blindly. ` +
         (req.check ?? "Check the current state with monitor_get or monitor_list first."),
     };
   }

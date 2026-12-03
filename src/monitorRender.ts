@@ -37,6 +37,11 @@ function watching(m: any): string[] {
   return out;
 }
 
+/** Webhook URLs often carry a credential in the path, so only the origin is shown. */
+function originOf(url: string): string {
+  try { return `${new URL(url).origin}/…`; } catch { return "(set)"; }
+}
+
 export function renderMonitor(m: any): string {
   const lines = [`Monitor ${m.monitor_id} (${m.type}, ${m.status}${m.pause_reason ? `: ${m.pause_reason}` : ""})`];
   if (m.next_run_at) lines.push(`next run: ${m.next_run_at}`);
@@ -46,7 +51,7 @@ export function renderMonitor(m: any): string {
   lines.push(`  schedule: ${scheduleText(m.schedule)}`);
   const channels = [
     m.email?.to?.length ? `email to ${m.email.to.join(", ")}` : "",
-    m.webhook?.url ? `webhook ${m.webhook.url}` : "",
+    m.webhook?.url ? `webhook ${originOf(m.webhook.url)}` : "",
   ].filter(Boolean);
   lines.push(`  notifications: ${channels.length ? channels.join("; ") : "none (read results with monitor_events)"}`);
   if (m.metadata && Object.keys(m.metadata).length) lines.push(`  metadata: ${JSON.stringify(m.metadata)}`);

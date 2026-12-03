@@ -3,7 +3,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { startHttp } from "./helpers.mjs";
+import { startHttp, waitForStderr } from "./helpers.mjs";
 
 process.env.OCTEN_API_KEY = process.env.OCTEN_API_KEY ?? "test-key";
 const { stripSecrets } = await import("../dist/monitorApi.js");
@@ -65,8 +65,8 @@ test("request traces log the path without its query string", async () => {
       headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "x-api-key": "k" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "monitor_list", arguments: { name: "private-filter-xyz" } } }),
     }).then((r) => r.text());
-    await new Promise((r) => setTimeout(r, 200));
-    assert.match(srv.stderr(), /"path":"\/monitors"/);
+    const log = await waitForStderr(srv, /"path":"\/monitors"/);
+    assert.match(log, /"path":"\/monitors"/);
     assert.doesNotMatch(srv.stderr(), /private-filter-xyz/);
   } finally { srv.stop(); up.close(); }
 });

@@ -16,7 +16,7 @@ export const READ_ANNOTATIONS = {
   openWorldHint: false,
 } as const;
 
-const id = { type: "string", description: "Monitor id from monitor_list or monitor_create." };
+const id = { type: "string", minLength: 1, description: "Monitor id from monitor_list or monitor_create." };
 const cursor = { type: "string", description: "next_cursor from the previous page." };
 const orderBy = { type: "string", enum: ["time_desc", "time_asc"], description: "Newest or oldest first (default time_desc)." };
 
@@ -56,7 +56,7 @@ export const monitorRunsTool = tool("monitor_runs", "List a monitor's runs",
 
 export const monitorRunTool = tool("monitor_run", "Get one run",
   "Show one run with every item it checked. Full content is cut to max_chars per item (default 2000).",
-  { id, run_id: { type: "string" }, max_chars: { type: "integer", minimum: 200, maximum: 100000 } }, ["id", "run_id"]);
+  { id, run_id: { type: "string", minLength: 1 }, max_chars: { type: "integer", minimum: 200, maximum: 100000 } }, ["id", "run_id"]);
 
 export const monitorEventsTool = tool("monitor_events", "List a monitor's events",
   "List what a monitor found: new results or page changes that met its condition. Use this to answer \"what changed?\".",

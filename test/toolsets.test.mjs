@@ -53,10 +53,12 @@ test("HTTP: read_only lists no write tool and no preview, and refuses calls to t
   } finally { srv.stop(); }
 });
 
-test("HTTP: without a confirmation secret the server runs read-only for monitors and says why", async () => {
+test("HTTP: without a confirmation secret only monitor_delete is withheld, and the log says why", async () => {
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: "" });
   try {
-    assert.equal((await names(srv.port)).length, 16);
+    const listed = await names(srv.port);
+    assert.equal(listed.length, 20);
+    assert.ok(!listed.includes("monitor_delete"));
     assert.match(srv.stderr(), /confirm_secret_missing/);
   } finally { srv.stop(); }
 });
@@ -111,8 +113,8 @@ test("the confirmation token never reaches the log", async () => {
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
       res.writeHead(200, { "Content-Type": "application/json" });
-      const data = req.method === "GET"
-        ? { monitors: [], next_cursor: "" }
+      const data = req.method === "DELETE"
+        ? { monitor_id: "mon_new", status: "deleted" }
         : { monitor_id: "mon_new", name: "n", type: "topic", status: "active", topic: { query: "q" } };
       res.end(JSON.stringify({ code: 0, request_id: "r", data }));
     });
@@ -120,11 +122,10 @@ test("the confirmation token never reaches the log", async () => {
   await new Promise((r) => up.listen(0, r));
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: SECRET, OCTEN_MCP_LOG: "json", OCTEN_API_URL: `http://127.0.0.1:${up.address().port}` });
   try {
-    const args = { type: "topic", name: "[t] log", topic: { query: "q" }, schedule: { interval: "30d" } };
-    const pv = await callTool(srv.port, "", "monitor_preview", { tool: "monitor_create", arguments: args });
+    const pv = await callTool(srv.port, "", "monitor_preview", { tool: "monitor_delete", arguments: { id: "mon_new" } });
     const token = pv.msg.result.content[0].text.match(/confirm_token: (\S+)/)[1];
-    const done = await callTool(srv.port, "", "monitor_create", { ...args, confirm_token: token });
-    assert.match(done.msg.result.content[0].text, /Created/);
+    const done = await callTool(srv.port, "", "monitor_delete", { id: "mon_new", confirm_token: token });
+    assert.match(done.msg.result.content[0].text, /Deleted/);
     const log = await waitForStderr(srv, /call_returning[\s\S]*call_returning/);
     assert.equal(log.includes(token), false);
   } finally { srv.stop(); up.close(); }

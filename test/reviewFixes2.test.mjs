@@ -26,42 +26,23 @@ function api(monitors, reply) {
   });
   return calls;
 }
-const tokenFor = async (args, monitors = []) => {
-  api(monitors, {});
-  return textOf(await w.handleMonitorPreview({ tool: "monitor_create", arguments: args }, ctx, secret)).match(/confirm_token: (\S+)/)[1];
-};
 
 test("monitor_create requires a name", () => {
   assert.match(validateArgs(w.monitorCreateTool.inputSchema, { type: "topic", topic: { query: "q" } }), /Missing required parameter `name`/);
 });
 
-test("a different monitor created just before the confirmed create does not block it", async () => {
-  const args = { type: "topic", name: "[t] second", topic: { query: "topic two" } };
-  const token = await tokenFor(args);
+test("a different monitor created just before does not block a create", async () => {
   const other = { monitor_id: "mon_other", name: "[t] first", type: "topic", status: "active", query: "topic one", created_at: new Date().toISOString() };
   const calls = api([other], { monitor_id: "mon_2", name: "[t] second", type: "topic", status: "active", topic: { query: "topic two" } });
-  const out = await w.handleMonitorCreate({ ...args, confirm_token: token }, ctx, secret);
+  const out = await w.handleMonitorCreate({ type: "topic", name: "[t] second", topic: { query: "topic two" } }, ctx);
   assert.notEqual(out.isError, true, textOf(out));
-  assert.equal(calls.filter((m) => m === "POST").length, 1);
-});
-
-test("a same-name monitor existing at preview is shown as a duplicate and does not block the create", async () => {
-  const args = { type: "topic", name: "[t] same", topic: { query: "new topic" } };
-  const existing = { monitor_id: "mon_same", name: "[t] same", type: "topic", status: "active", query: "old topic" };
-  api([existing], {});
-  const pv = textOf(await w.handleMonitorPreview({ tool: "monitor_create", arguments: args }, ctx, secret));
-  assert.match(pv, /mon_same/);
-  const token = pv.match(/confirm_token: (\S+)/)[1];
-  const calls = api([existing], { monitor_id: "mon_new", name: "[t] same", type: "topic", status: "active", topic: { query: "new topic" } });
-  assert.notEqual((await w.handleMonitorCreate({ ...args, confirm_token: token }, ctx, secret)).isError, true);
   assert.equal(calls.filter((m) => m === "POST").length, 1);
 });
 
 test("a write reply without its result is uncertain, not a success", async () => {
   const args = { type: "topic", name: "[t] x", topic: { query: "x" } };
-  const token = await tokenFor(args);
   api([], undefined);
-  const cr = await w.handleMonitorCreate({ ...args, confirm_token: token }, ctx, secret);
+  const cr = await w.handleMonitorCreate(args, ctx);
   assert.equal(cr.isError, true);
   assert.match(textOf(cr), /may already have taken effect/);
   api([], {});
@@ -69,7 +50,7 @@ test("a write reply without its result is uncertain, not a success", async () =>
   assert.equal(tr.isError, true);
   assert.doesNotMatch(textOf(tr), /undefined/);
   api([], { status: "paused" });
-  const up = await w.handleMonitorUpdate({ id: "mon_1", status: "paused" }, ctx, secret);
+  const up = await w.handleMonitorUpdate({ id: "mon_1", status: "paused" }, ctx);
   assert.equal(up.isError, true);
 });
 

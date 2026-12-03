@@ -38,9 +38,10 @@ test("tools/list succeeds without a credential and shows every tool this deploym
     const { msg } = await rpc(srv.port, { jsonrpc: "2.0", id: 2, method: "tools/list" });
     assert.deepEqual(
       msg.result.tools.map((t) => t.name).sort(),
-      // No confirmation secret in this deployment: the monitor tools are listed read-only.
+      // No confirmation secret in this deployment: every monitor tool except monitor_delete.
       ["broad_search", "business_search", "design_search", "extract", "image_search",
-        "monitor_events", "monitor_get", "monitor_list", "monitor_run", "monitor_runs",
+        "monitor_create", "monitor_events", "monitor_get", "monitor_list", "monitor_preview", "monitor_run", "monitor_runs",
+        "monitor_trigger", "monitor_update",
         "news_search", "place_search", "premier_search", "pulse_search", "search", "video_search"]
     );
   } finally { srv.stop(); }

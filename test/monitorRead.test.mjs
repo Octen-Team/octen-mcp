@@ -92,3 +92,14 @@ test("all five read tools are annotated read-only, idempotent, not destructive, 
       { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, t.name);
   }
 });
+
+test("events and run items show full content (truncated, marked) and image URLs when present", async () => {
+  serve({ code: 0, request_id: "r", data: { events: [
+    { change_status: "new", title: "T", full_content: "x".repeat(5000), images: [{ url: "https://img.example/1.png" }] },
+  ], next_cursor: "" } });
+  const text = textOf(await m.handleMonitorEvents({ id: "mon_1" }, ctx));
+  assert.match(text, /x{100}/);
+  assert.match(text, /truncated/);
+  assert.ok(text.length < 5000);
+  assert.match(text, /https:\/\/img\.example\/1\.png/);
+});

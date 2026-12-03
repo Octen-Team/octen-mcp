@@ -9,6 +9,8 @@ export const UNTRUSTED_CONTENT_LINE =
 const SETTINGS_HEADING = "Settings (as stored, may be written by others):";
 
 const show = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v));
+// Per item, so a page of events stays readable; monitor_run on one run gives the rest of the context.
+const FULL_CONTENT_CHARS = 2000;
 
 function scheduleText(s: any): string {
   if (!s) return "every 1h (default)";
@@ -86,6 +88,12 @@ function itemLines(e: any): string[] {
     for (const [k, v] of Object.entries(e.fields)) lines.push(`  ${k}: ${show(v)}`);
   }
   if (e.highlight) lines.push(`  ${String(e.highlight).slice(0, 500)}`);
+  if (e.full_content) {
+    const full = String(e.full_content);
+    lines.push(`  full content: ${full.slice(0, FULL_CONTENT_CHARS)}${full.length > FULL_CONTENT_CHARS ? ` … (truncated, ${full.length} characters in all)` : ""}`);
+  }
+  const images = (e.images ?? []).map((i: any) => (typeof i === "string" ? i : i?.url)).filter(Boolean);
+  if (images.length) lines.push(`  images: ${images.join(", ")}`);
   return lines;
 }
 

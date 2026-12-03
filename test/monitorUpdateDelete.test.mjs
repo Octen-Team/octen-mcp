@@ -1,6 +1,5 @@
 /**
- * monitor_update / monitor_delete behind the preview, the pause exemption,
- * and monitor_trigger.
+ * monitor_update (no token), monitor_delete (preview + token + re-check) and monitor_trigger.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,6 +7,7 @@ import { randomBytes } from "node:crypto";
 
 process.env.OCTEN_API_KEY = process.env.OCTEN_API_KEY ?? "test-key";
 const { _setFetchForTests } = await import("../dist/http.js");
+const { validateArgs } = await import("../dist/validate.js");
 const w = await import("../dist/monitorWrite.js");
 
 const secret = randomBytes(32);
@@ -35,88 +35,79 @@ function api({ current = topicMon, getError, reply, writeError } = {}) {
   return calls;
 }
 const writes = (calls) => calls.filter((c) => c.method !== "GET");
-const preview = (tool, a) => w.handleMonitorPreview({ tool, arguments: a }, ctx, secret);
+const preview = (tool, a, s = secret) => w.handleMonitorPreview({ tool, arguments: a }, ctx, s);
 const tokenOf = (out) => textOf(out).match(/confirm_token: (\S+)/)[1];
 
 test.afterEach(() => _setFetchForTests());
 
-test("pausing alone needs no token", async () => {
-  const calls = api({ reply: { ...topicMon, status: "paused" } });
-  const out = await w.handleMonitorUpdate({ id: "mon_t", status: "paused" }, ctx, secret);
-  assert.notEqual(out.isError, true, textOf(out));
-  assert.deepEqual(writes(calls), [{ method: "PATCH", path: "/monitors/mon_t", body: { status: "paused" } }]);
+test("pause, resume and other changes need no token: one PATCH each", async () => {
+  for (const [a, body] of [
+    [{ id: "mon_t", status: "paused" }, { status: "paused" }],
+    [{ id: "mon_t", status: "active" }, { status: "active" }],
+    [{ id: "mon_t", name: "renamed", clear: ["condition", "email"] }, { name: "renamed", condition: null, email: null }],
+  ]) {
+    const calls = api({ reply: { ...topicMon, ...body } });
+    const out = await w.handleMonitorUpdate(a, ctx);
+    assert.notEqual(out.isError, true, textOf(out));
+    assert.deepEqual(writes(calls), [{ method: "PATCH", path: "/monitors/mon_t", body }]);
+  }
 });
 
-test("pausing together with another change, and resuming, need a token", async () => {
-  const calls = api();
-  assert.equal((await w.handleMonitorUpdate({ id: "mon_t", status: "paused", name: "x" }, ctx, secret)).isError, true);
-  assert.equal((await w.handleMonitorUpdate({ id: "mon_t", status: "active" }, ctx, secret)).isError, true);
-  assert.equal(writes(calls).length, 0);
+test("monitor_update takes no confirm_token", () => {
+  assert.match(validateArgs(w.monitorUpdateTool.inputSchema, { id: "x", confirm_token: "t" }), /Unknown parameter `confirm_token`/);
 });
 
-test("the update preview shows each change, whole-list replacement, baseline effect and cost, without writing", async () => {
+test("the update result states replaced lists, the baseline effect and resuming", async () => {
+  api({ reply: { ...pageMon, condition: "price drops by 10%" } });
+  const text = textOf(await w.handleMonitorUpdate({ id: "mon_p", condition: "price drops by 10%", page: { urls: ["https://example.com/a", "https://example.com/b"] } }, ctx));
+  assert.match(text, /page\.urls[^\n]*replaced as a whole/);
+  assert.match(text, /new baseline/);
+  api({ reply: { ...topicMon, topic: { query: "sodium" } } });
+  assert.match(textOf(await w.handleMonitorUpdate({ id: "mon_t", topic: { query: "sodium" } }, ctx)), /clears the results found so far/);
+  api({ reply: topicMon });
+  assert.match(textOf(await w.handleMonitorUpdate({ id: "mon_t", status: "active" }, ctx)), /billed runs/);
+});
+
+test("the optional update preview shows the change and cost, writes nothing and issues no token", async () => {
   const calls = api({ current: pageMon });
-  const out = await preview("monitor_update", {
-    id: "mon_p", condition: "price drops by 10%", page: { urls: ["https://example.com/a", "https://example.com/b"] },
-    email: { to: ["a@example.com"] },
-  });
+  const out = await preview("monitor_update", { id: "mon_p", condition: "price drops by 10%", email: { to: ["a@example.com"] } }, null);
   const text = textOf(out);
   assert.notEqual(out.isError, true, text);
   assert.equal(writes(calls).length, 0);
-  assert.ok(text.startsWith("Not changed yet."));
   assert.match(text, /condition: "price drops" → "price drops by 10%"/);
-  assert.match(text, /page\.urls[^\n]*replaced as a whole/);
   assert.match(text, /email\.to[^\n]*replaced as a whole/);
-  assert.match(text, /new baseline/);
-  assert.match(text, /about \d+ runs per 30 days/);
-  assert.match(text, /confirm_token: \S+/);
+  assert.doesNotMatch(text, /confirm_token/);
 });
 
-test("changing a topic query warns that results already reported may be reported again", async () => {
-  api({ current: topicMon });
-  const text = textOf(await preview("monitor_update", { id: "mon_t", topic: { query: "sodium batteries" } }));
-  assert.match(text, /clears the results found so far/);
+test("setting a field and clearing it in one update is refused before any request", async () => {
+  const calls = api();
+  assert.equal((await w.handleMonitorUpdate({ id: "mon_t", email: { to: ["a@example.com"] }, clear: ["email"] }, ctx)).isError, true);
+  assert.equal(calls.length, 0);
 });
 
-test("a confirmed update maps clear to nulls and sends one PATCH", async () => {
-  api({ current: topicMon });
-  const a = { id: "mon_t", name: "renamed", clear: ["condition", "email"] };
-  const token = tokenOf(await preview("monitor_update", a));
-  const calls = api({ current: topicMon, reply: { ...topicMon, name: "renamed" } });
-  const out = await w.handleMonitorUpdate({ ...a, confirm_token: token }, ctx, secret);
-  assert.notEqual(out.isError, true, textOf(out));
-  assert.deepEqual(writes(calls), [{ method: "PATCH", path: "/monitors/mon_t", body: { name: "renamed", condition: null, email: null } }]);
+test("a 409102 on the PATCH says to read again", async () => {
+  api({ writeError: () => fail(409102, "Conflict", 409) });
+  assert.match(textOf(await w.handleMonitorUpdate({ id: "mon_t", name: "x" }, ctx)), /monitor_get/);
 });
 
-test("an update is refused when the monitor changed after the preview", async () => {
-  api({ current: topicMon });
-  const a = { id: "mon_t", name: "renamed" };
-  const token = tokenOf(await preview("monitor_update", a));
-  const calls = api({ current: { ...topicMon, condition: "someone else changed this" } });
-  const out = await w.handleMonitorUpdate({ ...a, confirm_token: token }, ctx, secret);
-  assert.equal(out.isError, true);
-  assert.match(textOf(out), /changed since the preview/);
-  assert.equal(writes(calls).length, 0);
-});
-
-test("a 409102 on the PATCH says to read again and preview again", async () => {
-  api({ current: topicMon });
-  const a = { id: "mon_t", name: "renamed" };
-  const token = tokenOf(await preview("monitor_update", a));
-  api({ current: topicMon, writeError: () => fail(409102, "Conflict", 409) });
-  const text = textOf(await w.handleMonitorUpdate({ ...a, confirm_token: token }, ctx, secret));
-  assert.match(text, /monitor_get/);
-  assert.match(text, /preview the change again/);
-});
-
-test("the delete preview says it stops the runs and can't be undone, and says nothing about events", async () => {
+test("the delete preview ends with the stop wording and a token; nothing about events", async () => {
   const calls = api({ current: topicMon });
   const text = textOf(await preview("monitor_delete", { id: "mon_t" }));
   assert.ok(text.startsWith("Not deleted yet."));
-  assert.match(text, /stops its runs/);
   assert.match(text, /can't be undone/);
+  assert.match(text, /confirm_token: \S+/);
+  assert.match(text, /End your reply now/);
+  assert.match(text, /asking to delete is not the confirmation/i);
   assert.doesNotMatch(text, /events? (are|will be) (deleted|kept)/i);
   assert.equal(writes(calls).length, 0);
+});
+
+test("monitor_delete without a token is refused and sends nothing", async () => {
+  const calls = api();
+  const out = await w.handleMonitorDelete({ id: "mon_t" }, ctx, secret);
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /monitor_preview/);
+  assert.equal(calls.length, 0);
 });
 
 test("a confirmed delete reads, then sends one DELETE", async () => {
@@ -126,6 +117,16 @@ test("a confirmed delete reads, then sends one DELETE", async () => {
   const out = await w.handleMonitorDelete({ id: "mon_t", confirm_token: token }, ctx, secret);
   assert.notEqual(out.isError, true, textOf(out));
   assert.deepEqual(calls.map((c) => c.method), ["GET", "DELETE"]);
+});
+
+test("a delete is refused when the monitor changed after the preview", async () => {
+  api({ current: topicMon });
+  const token = tokenOf(await preview("monitor_delete", { id: "mon_t" }));
+  const calls = api({ current: { ...topicMon, condition: "changed elsewhere" } });
+  const out = await w.handleMonitorDelete({ id: "mon_t", confirm_token: token }, ctx, secret);
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /changed since the preview/);
+  assert.equal(writes(calls).length, 0);
 });
 
 test("a delete whose monitor is already gone reports that, neither as success nor as failure", async () => {
@@ -138,6 +139,13 @@ test("a delete whose monitor is already gone reports that, neither as success no
   assert.equal(writes(calls).length, 0);
 });
 
+test("without a secret the delete preview and the delete refuse with the reason", async () => {
+  const calls = api();
+  assert.match(textOf(await preview("monitor_delete", { id: "mon_t" }, null)), /OCTEN_MCP_CONFIRM_SECRET|turned off/);
+  assert.equal((await w.handleMonitorDelete({ id: "mon_t", confirm_token: "x" }, ctx, null)).isError, true);
+  assert.equal(calls.length, 0);
+});
+
 test("monitor_trigger posts once and reports the run id", async () => {
   const calls = api({ reply: { run_id: "run_9", monitor_id: "mon_t" } });
   const text = textOf(await w.handleMonitorTrigger({ id: "mon_t" }, ctx));
@@ -147,7 +155,7 @@ test("monitor_trigger posts once and reports the run id", async () => {
 
 test("monitor_trigger passes on the 409103 and 429101 hints", async () => {
   api({ writeError: () => fail(409103, "Monitor is paused", 409) });
-  assert.match(textOf(await w.handleMonitorTrigger({ id: "mon_t" }, ctx)), /resume it first/);
+  assert.match(textOf(await w.handleMonitorTrigger({ id: "mon_t" }, ctx)), /resume/i);
   api({ writeError: () => fail(429101, "Too frequent", 429) });
   assert.match(textOf(await w.handleMonitorTrigger({ id: "mon_t" }, ctx)), /3 seconds/);
 });

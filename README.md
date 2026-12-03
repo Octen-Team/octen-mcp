@@ -393,31 +393,31 @@ Reference docs:
 
 A monitor watches a topic (new results) or up to 10 pages (changes) on a
 schedule and records an event when a change meets a plain-language condition.
-Monitors keep running and are billed per run, so every change goes through a
-preview the user sees first.
+Monitors keep running and are billed per run. Every write tool is annotated so
+clients ask before it runs; deleting, which can't be undone, also needs a
+preview the user has seen.
 
 | Tool | What it does |
 |---|---|
 | `monitor_list`, `monitor_get` | List monitors, or show one with its settings and last run |
 | `monitor_runs`, `monitor_run` | A monitor's runs (counts, cost, skip and failure reasons), or one run with its items |
 | `monitor_events` | What a monitor found: new results or page changes that met its condition |
-| `monitor_preview` | Step 1 of a create, change or delete: shows what will happen and the cost, changes nothing, returns a `confirm_token` |
-| `monitor_create` | Create a monitor (needs `confirm_token`); the first run starts right away |
-| `monitor_update` | Change, pause or resume a monitor; pausing alone needs no token, everything else does |
-| `monitor_delete` | Delete a monitor (needs `confirm_token`); it can't be undone |
+| `monitor_preview` | Shows what a create, change or delete would do and cost, changing nothing. Required before a delete (returns its `confirm_token`), optional otherwise |
+| `monitor_create` | Create a monitor; refused when one with the same topic, pages or name exists, unless `allow_duplicate`. The first run starts right away |
+| `monitor_update` | Change, pause or resume a monitor |
+| `monitor_delete` | Delete a monitor (needs `confirm_token` from `monitor_preview`); it can't be undone |
 | `monitor_trigger` | Run a monitor once now; each run is billed |
 
-**How a change is confirmed.** The agent calls `monitor_preview` with the tool
-and its arguments. The server reads the current state, shows the change (values
-before and after, lists that are replaced whole, effects on results already
-found, an estimate of the cost) and returns a signed `confirm_token`, valid for
-10 minutes and only for exactly those arguments, that key and that tool. The
-write tool refuses to run without it. Before writing, it reads the monitor
-again and refuses if anything changed since the preview; a create refuses if a
-monitor watching the same topic or pages appeared meanwhile, so a create whose
-reply was lost is not repeated. The token proves a preview was made; showing
-it to the user is the agent's job, and clients that ask before a non-read-only
-tool runs add their own prompt.
+**How writes are guarded.** Create, change, pause, resume and run-now rely on
+the client's approval prompt, driven by the tool annotations (a client set to
+"always allow" these tools skips that prompt). A create is refused when a
+monitor with the same topic, pages or name already exists, so a create whose
+reply was lost is not repeated; `allow_duplicate: true` overrides that when the
+user wants another. A delete needs `monitor_preview` first: it shows the
+monitor and returns a signed `confirm_token`, valid for 10 minutes and only for
+that monitor and key. Before deleting, the server reads the monitor again and
+refuses if it changed since the preview. The token proves a preview was made;
+showing it to the user is the agent's job.
 
 **Webhooks** are not set through these tools: their signing secret would land
 in the conversation. Add one with the [CLI](https://www.npmjs.com/package/@octen.ai/cli)
@@ -837,7 +837,7 @@ cap does nothing about many concurrent ones.
 | `OCTEN_RETRY` | no | on | Set to `false`/`0`/`off`/`no` to disable the single automatic retry on connection-level failures. Retries cost quota when the original request had in fact reached the server. |
 | `OCTEN_HTTP2` | no | off | Opt into HTTP/2. Measured no faster for the usual one-request-at-a-time pattern, and not reliable through every CONNECT proxy — worth trying if you issue many tool calls in parallel. |
 | `OCTEN_MCP_DEBUG` | no | off | Request tracing on **stderr** (stdout carries MCP framing). See below. |
-| `OCTEN_MCP_CONFIRM_SECRET` | for monitor writes over HTTP | — | Signs the confirmation tokens that `monitor_create`, `monitor_update` and `monitor_delete` require. At least 32 bytes; every replica of one deployment must share the value. Unset over HTTP, the server runs read-only for monitors (no write tools, no `monitor_preview`); unset under stdio, a random per-process secret is used. |
+| `OCTEN_MCP_CONFIRM_SECRET` | for `monitor_delete` over HTTP | — | Signs the confirmation tokens `monitor_delete` requires. At least 32 bytes; every replica of one deployment must share the value. Unset over HTTP, `monitor_delete` is not served (the other monitor tools are); unset under stdio, a random per-process secret is used. |
 | `OCTEN_TOOLSETS` | no | all groups | stdio only (over HTTP use `?toolsets=`). Comma list of tool groups to serve: `search`, `monitor`. |
 | `OCTEN_READ_ONLY` | no | off | stdio only (over HTTP use `?read_only=true`). `true`/`1` hides every tool that changes anything, and `monitor_preview`. |
 

@@ -59,18 +59,6 @@ function api(monitors, created) {
   return calls;
 }
 
-test("replaying a create token is refused even after the new monitor was edited to no longer match", async () => {
-  const args = { type: "topic", name: "[t] watch", topic: { query: "solid-state battery" } };
-  api([], {});
-  const token = textOf(await w.handleMonitorPreview({ tool: "monitor_create", arguments: args }, ctx, secret)).match(/confirm_token: (\S+)/)[1];
-  const edited = { monitor_id: "mon_new", name: "[t] watch", type: "topic", status: "active", query: "something else", created_at: new Date().toISOString() };
-  const calls = api([edited], edited);
-  const out = await w.handleMonitorCreate({ ...args, confirm_token: token }, ctx, secret);
-  assert.equal(out.isError, true, textOf(out));
-  assert.match(textOf(out), /mon_new/);
-  assert.equal(calls.filter((m) => m !== "GET").length, 0);
-});
-
 test("the settings fingerprint changes with the webhook URL, not with its secret", () => {
   const m = { name: "n", type: "topic", webhook: { url: "https://a.example/h", secret: "s1" } };
   assert.notEqual(w.settingsFingerprint(m), w.settingsFingerprint({ ...m, webhook: { url: "https://b.example/h", secret: "s1" } }));

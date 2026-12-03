@@ -13,15 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `monitor_run`, `monitor_events`, `monitor_preview`, `monitor_create`,
   `monitor_update`, `monitor_delete` and `monitor_trigger`, covering the
   Monitor API.
-- **Two-step confirmation for monitor writes.** `monitor_preview` shows the
-  change and its estimated cost and returns a signed `confirm_token` (10
-  minutes, bound to the tool, the arguments and the key); `monitor_create`,
-  `monitor_update` and `monitor_delete` refuse to run without it and re-check
-  the monitor before writing. Pausing alone needs no token.
+- **Guarded monitor writes.** Every write tool is annotated for the client's
+  approval. `monitor_create` refuses when a monitor with the same topic, pages
+  or name exists, unless `allow_duplicate`. `monitor_delete` needs a signed
+  `confirm_token` from `monitor_preview` (10 minutes, bound to the monitor and
+  the key) and re-checks the monitor before deleting. `monitor_preview` also
+  shows the effect and cost of a create or change beforehand.
 - **Tool groups and read-only mode**: `?toolsets=search,monitor` and
   `?read_only=true` over HTTP, `OCTEN_TOOLSETS` and `OCTEN_READ_ONLY` under
-  stdio. Without `OCTEN_MCP_CONFIRM_SECRET` an HTTP deployment serves the
-  monitor tools read-only.
+  stdio. Without `OCTEN_MCP_CONFIRM_SECRET` an HTTP deployment does not serve
+  `monitor_delete`.
 
 ### Changed
 

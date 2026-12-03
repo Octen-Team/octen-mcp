@@ -20,15 +20,16 @@ async function list(port, query) {
   return { status: res.status, msg: data ? JSON.parse(data.slice(6)) : JSON.parse(text) };
 }
 
-test("without a confirmation secret, naming a write tool is refused with the reason", async () => {
+test("without a confirmation secret, naming monitor_delete is refused with the reason", async () => {
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: "" });
   try {
-    const r = await list(srv.port, "?tools=monitor_create");
+    const r = await list(srv.port, "?tools=monitor_delete");
     assert.equal(r.status, 400);
-    assert.match(r.msg.error.message, /monitor_create/);
+    assert.match(r.msg.error.message, /monitor_delete/);
     assert.match(r.msg.error.message, /OCTEN_MCP_CONFIRM_SECRET/);
     const typo = await list(srv.port, "?tools=serch");
-    assert.doesNotMatch(typo.msg.error.message, /Available:[^.]*monitor_create/);
+    assert.doesNotMatch(typo.msg.error.message, /Available:[^.]*monitor_delete/);
+    assert.equal((await list(srv.port, "?tools=monitor_create")).status, 200, "other writes need no secret");
   } finally { srv.stop(); }
 });
 

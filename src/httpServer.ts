@@ -41,7 +41,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
 import {
-  createOctenServer, VERSION, AVAILABLE_TOOL_NAMES as AVAILABLE_ALL, KNOWN_TOOL_NAMES, parseToolsets, parseReadOnly, secretFor, type ToolGroup, WRITE_TOOL_NAMES,
+  createOctenServer, VERSION, AVAILABLE_TOOL_NAMES as AVAILABLE_ALL, KNOWN_TOOL_NAMES, parseToolsets, parseReadOnly, secretFor, type ToolGroup, NEEDS_SECRET,
 } from "./server.js";
 import { logEvent, envInt, forwardableHeaders } from "./http.js";
 import {
@@ -387,11 +387,10 @@ function parseToolNames(query: URLSearchParams, writesOff = false, readOnly = fa
 
   const asked = raw.split(",").map((s) => s.trim()).filter((s) => s !== "");
   // Without the confirmation secret the write tools cannot be served; say so rather than come up empty.
-  const AVAILABLE_TOOL_NAMES = writesOff ? AVAILABLE_ALL.filter((n) => !WRITE_TOOL_NAMES.includes(n)) : AVAILABLE_ALL;
-  const disabledWrites = writesOff && !readOnly ? asked.filter((n) => WRITE_TOOL_NAMES.includes(n)) : [];
-  if (disabledWrites.length) {
-    return { error: `${disabledWrites.map((n) => JSON.stringify(n)).join(", ")} cannot be served: monitor writes are off on this ` +
-      `deployment (OCTEN_MCP_CONFIRM_SECRET is not set). Available: ${AVAILABLE_TOOL_NAMES.join(", ")}.` };
+  const AVAILABLE_TOOL_NAMES = writesOff ? AVAILABLE_ALL.filter((n) => n !== NEEDS_SECRET) : AVAILABLE_ALL;
+  if (writesOff && !readOnly && asked.includes(NEEDS_SECRET)) {
+    return { error: `"${NEEDS_SECRET}" cannot be served: it needs a signed confirmation and OCTEN_MCP_CONFIRM_SECRET ` +
+      `is not set on this deployment. Available: ${AVAILABLE_TOOL_NAMES.join(", ")}.` };
   }
   const known = writesOff && readOnly ? AVAILABLE_ALL : AVAILABLE_TOOL_NAMES;
   const rejected = asked.filter((n) => !known.includes(n));

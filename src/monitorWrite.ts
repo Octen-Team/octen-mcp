@@ -1,7 +1,7 @@
 /**
- * Monitor writes behind a two-step confirmation: `monitor_preview` reads,
- * shows what will happen and issues a signed token; the write tool runs only
- * with that token and re-checks the state the preview saw.
+ * Monitor writes, controlled by tier: every write tool is annotated for the
+ * client's approval; create checks for duplicates on the server; only the
+ * irreversible delete needs a signed token from `monitor_preview`.
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 
@@ -74,8 +74,10 @@ export const monitorCreateTool: Tool = {
   annotations: { title: "Create a monitor", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   description:
     "Create a monitor that watches a topic (new results) or up to 10 pages (changes) on a schedule and records events that meet a condition. " +
-    "Billed per run; the first run starts right away. Needs confirm_token from monitor_preview, shown to the user first. " +
-    "Webhooks cannot be set here: tell the user to add one with the Octen CLI (octen monitor update <id> --webhook <url>).",
+    "Billed per run; the first run starts right away. Before calling, tell the user what will be created and the estimated cost " +
+    "(monitor_preview shows it) and create only after they agree. Refused when a monitor with the same topic, pages or name exists, " +
+    "unless the user wants another one (allow_duplicate). Webhooks cannot be set here: tell the user to add one with the Octen CLI " +
+    "(octen monitor update <id> --webhook <url>).",
   inputSchema: {
     type: "object",
     properties: {
@@ -83,7 +85,7 @@ export const monitorCreateTool: Tool = {
       topic: { type: "object", properties: topicProps, required: ["query"] },
       page: { type: "object", properties: pageProps, required: ["urls"] },
       ...sharedSettingProps,
-      ...confirmTokenProp,
+      allow_duplicate: { type: "boolean", description: "Create even though a monitor with the same topic, pages or name exists." },
     },
     required: ["type", "name"],
   },
@@ -94,8 +96,8 @@ export const monitorPreviewTool: Tool = {
   title: "Preview a monitor change",
   annotations: { title: "Preview a monitor change", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   description:
-    "Step 1 of creating, changing or deleting a monitor: shows what will happen and the cost, without doing it, and returns a confirm_token. " +
-    "Show the preview to the user; only after they agree, call the tool with the same arguments plus confirm_token.",
+    "Shows what a create, change or delete would do and cost, without doing it. Required before monitor_delete (it returns the confirm_token); " +
+    "optional before monitor_create and monitor_update.",
   inputSchema: {
     type: "object",
     properties: {
@@ -150,7 +152,6 @@ async function listAll(ctx: HandlerContext | undefined): Promise<{ ok: true; mon
   return { ok: false, text: `${LABEL}: the monitor list did not end after ${MAX_LIST_PAGES} pages; try again later.` };
 }
 
-const matchFingerprint = (ids: string[]) => fingerprintOf({ ids: [...ids].sort() });
 
 // ---- shared helpers ------------------------------------------------------------
 
@@ -163,8 +164,8 @@ export function keyOf(ctx: HandlerContext | undefined): string | undefined {
   return ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
 }
 
-export const WRITES_OFF =
-  "Monitor writes are turned off on this server (no confirmation secret configured). Use the Octen CLI or API to change monitors.";
+export const DELETE_OFF =
+  "monitor_delete is turned off on this server (OCTEN_MCP_CONFIRM_SECRET is not set). Use the Octen CLI or API to delete monitors.";
 
 export function tokenFooter(token: string, expiresAt: string, tool: string): string {
   return `\nconfirm_token: ${token}\nexpires: ${expiresAt}\n` +
@@ -174,7 +175,7 @@ export function tokenFooter(token: string, expiresAt: string, tool: string): str
 /** Checks a write call's token; returns the preview-time fingerprint or an error result. */
 export function checkToken(tool: string, args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null):
   { ok: true; fingerprint: string; issuedAt: number } | { ok: false; result: CallToolResult } {
-  if (!secret) return { ok: false, result: err(WRITES_OFF) };
+  if (!secret) return { ok: false, result: err(DELETE_OFF) };
   const apiKey = keyOf(ctx);
   if (!apiKey) return { ok: false, result: err(missingKeyMessage(ctx)) };
   if (typeof args.confirm_token !== "string" || args.confirm_token === "") {
@@ -195,7 +196,7 @@ export function checkToken(tool: string, args: Record<string, any>, ctx: Handler
 
 // ---- preview -------------------------------------------------------------------
 
-type Previewer = (args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer, apiKey: string) => Promise<CallToolResult>;
+type Previewer = (args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null, apiKey: string) => Promise<CallToolResult>;
 
 const PREVIEW_TARGETS: Record<string, { tool: Tool; preview: Previewer }> = {
   monitor_create: { tool: monitorCreateTool, preview: previewCreate },
@@ -207,7 +208,7 @@ export function registerPreview(name: string, tool: Tool, preview: Previewer): v
 }
 
 export async function handleMonitorPreview(args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null): Promise<CallToolResult> {
-  if (!secret) return err(WRITES_OFF);
+  if (args.tool === "monitor_delete" && !secret) return err(DELETE_OFF);
   const target = PREVIEW_TARGETS[args.tool];
   if (!target) return err(`monitor_preview: unknown tool "${args.tool}".`);
   const inner: Record<string, any> = args.arguments ?? {};
@@ -240,55 +241,58 @@ function describeCreate(a: Record<string, any>): string[] {
   return lines;
 }
 
-async function previewCreate(args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer, apiKey: string): Promise<CallToolResult> {
+async function previewCreate(args: Record<string, any>, ctx: HandlerContext | undefined): Promise<CallToolResult> {
   if ((args.type === "topic") !== Boolean(args.topic) || (args.type === "page") !== Boolean(args.page)) {
     return err('Invalid arguments for `monitor_create`: give `topic` for type "topic", or `page` for type "page".');
   }
   const listed = await listAll(ctx);
   if (!listed.ok) return err(listed.text);
   const matching = listed.monitors.filter((m) => matchesRequest(m, args));
-  const lines = ["Not created yet.", ...describeCreate(args)];
-  lines.push(estimateCost({ type: args.type, urls: args.page?.urls?.length, schedule: args.schedule }));
-  lines.push("The first run starts right away and is billed; it records a baseline.");
+  const lines = ["Preview only: nothing was created.", ...describeCreate(args)];
+  lines.push(estimateCost({ type: args.type, urls: args.page?.urls?.length, schedule: args.schedule }), ...firstRunNotes(args));
   lines.push(`${listed.monitors.length} monitors in use (the documented limit is ${ACCOUNT_LIMIT} per account).`);
   lines.push(matching.length
-    ? `Existing monitors with the same topic, pages or name (ask the user whether to reuse one): ${matching.map((m) => `${m.monitor_id} (${m.name ?? ""}, ${m.status})`).join("; ")}`
+    ? `Existing monitors with the same topic, pages or name (monitor_create refuses unless allow_duplicate; ask the user whether to reuse one): ${listMatches(matching)}`
     : "No existing monitor has the same topic, pages or name.");
   // Not enforced here: an account was observed above 30 (2026-12-02), so the API decides.
   if (listed.monitors.length >= ACCOUNT_LIMIT) {
     lines.push("The account is at or over the documented limit; the API may refuse this create with code 400101.");
   }
-  const { token, expiresAt } = issueToken({
-    secret, tool: "monitor_create", args, apiKey, fingerprint: matchFingerprint(matching.map((m) => m.monitor_id)),
-  });
-  return ok(lines.join("\n") + "\n" + tokenFooter(token, expiresAt, "monitor_create"));
+  return ok(lines.join("\n"));
+}
+
+const listMatches = (ms: any[]) => ms.map((m) => `${m.monitor_id} (${m.name ?? ""}, ${m.status})`).join("; ");
+
+function firstRunNotes(a: Record<string, any>): string[] {
+  const notes = ["The first run starts right away and is billed; it records a baseline."];
+  if (a.email?.to?.length) notes.push("With email set, the first run may send email right away for results that meet the condition.");
+  return notes;
 }
 
 // ---- create ----------------------------------------------------------------
 
-export async function handleMonitorCreate(args: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null): Promise<CallToolResult> {
-  const checked = checkToken("monitor_create", args, ctx, secret);
-  if (!checked.ok) return checked.result;
-  const { confirm_token: _t, ...body } = args;
-
-  // Matching monitors must be exactly those the preview showed: a new one may be this very create, already done.
+export async function handleMonitorCreate(args: Record<string, any>, ctx?: HandlerContext): Promise<CallToolResult> {
+  const { allow_duplicate, ...body } = args;
+  if ((body.type === "topic") !== Boolean(body.topic) || (body.type === "page") !== Boolean(body.page)) {
+    return err('Invalid arguments for `monitor_create`: give `topic` for type "topic", or `page` for type "page".');
+  }
+  // Same name counts as a match, so a retried create whose reply was lost cannot add a second monitor.
   const listed = await listAll(ctx);
   if (!listed.ok) return err(listed.text);
   const matching = listed.monitors.filter((m) => matchesRequest(m, body));
-  if (matchFingerprint(matching.map((m) => m.monitor_id)) !== checked.fingerprint) {
-    return err("Not created: the monitors watching the same thing changed since the preview " +
-      `(now: ${matching.map((m) => m.monitor_id).join(", ") || "none"}). It may already have been created; ` +
-      "check with monitor_get, and call monitor_preview again if a new one is still wanted.");
+  if (matching.length && allow_duplicate !== true) {
+    return err(`Not created: existing monitors have the same topic, pages or name: ${listMatches(matching)}. ` +
+      "Offer to reuse one; if the user wants another anyway, call again with allow_duplicate: true.");
   }
-
   const out = await monitorCall(ctx, {
     method: "POST", path: "/monitors", body, write: true, label: LABEL,
-    check: "Call monitor_preview again: it lists a monitor that was in fact created, and a repeat create is refused while it exists.",
+    check: "Check with monitor_list (name filter) before trying again; a repeat create is refused while a same-name monitor exists.",
   });
   if (!out.ok) return err(out.text);
-  if (!out.data?.monitor_id) return err(incomplete("monitor id", "Call monitor_preview again: it lists a monitor that was in fact created."));
-  const first = out.data?.first_run_id ? `\nFirst run: ${out.data.first_run_id} (read it with monitor_run).` : "";
-  return ok(`Created.\n${renderMonitor(out.data)}${first}`);
+  if (!out.data?.monitor_id) return err(incomplete("monitor id", "Check with monitor_list (name filter) before trying again."));
+  const first = out.data?.first_run_id ? `First run started: ${out.data.first_run_id} (read it with monitor_run).` : "The first run has started.";
+  const cost = estimateCost({ type: body.type, urls: body.page?.urls?.length, schedule: body.schedule });
+  return ok(["Created.", renderMonitor(out.data), first, cost, ...firstRunNotes(body).slice(1)].join("\n"));
 }
 
 // ---- update / delete / trigger ----------------------------------------------------
@@ -302,7 +306,7 @@ export const monitorUpdateTool: Tool = {
   description:
     "Change a monitor, or pause / resume it (status). Sends only the fields given; lists such as page.urls, output_schema, " +
     "domains, email.to and metadata replace the stored ones whole. `clear` removes condition, webhook, email or metadata. " +
-    "Pausing alone needs no confirmation; every other change, resuming included, needs confirm_token from monitor_preview.",
+    "Tell the user what will change before calling (monitor_preview shows it). Ask before resuming: it restarts billed runs.",
   inputSchema: {
     type: "object",
     properties: {
@@ -312,7 +316,6 @@ export const monitorUpdateTool: Tool = {
       page: { type: "object", properties: pageProps },
       ...sharedSettingProps,
       clear: { type: "array", maxItems: 4, items: { type: "string", enum: [...CLEARABLE] } },
-      ...confirmTokenProp,
     },
     required: ["id"],
   },
@@ -322,7 +325,10 @@ export const monitorDeleteTool: Tool = {
   name: "monitor_delete",
   title: "Delete a monitor",
   annotations: { title: "Delete a monitor", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  description: "Delete a monitor the user named; it stops its runs and can't be undone. Needs confirm_token from monitor_preview.",
+  description:
+    "Delete a monitor the user named; it stops its runs and can't be undone. First call monitor_preview, show the preview, " +
+    "end your reply and wait: the user asking to delete is not the confirmation, their reply to the preview is. " +
+    "Then call with the confirm_token.",
   inputSchema: { type: "object", properties: { id: { type: "string" }, ...confirmTokenProp }, required: ["id"] },
 };
 
@@ -356,13 +362,9 @@ function conflictingClear(a: Record<string, any>): string | null {
   return both.length ? `Invalid arguments for \`monitor_update\`: ${both.join(", ")} is both set and in \`clear\`; do one or the other.` : null;
 }
 
-const isPauseOnly = (a: Record<string, any>) => {
-  const keys = Object.keys(a).filter((k) => k !== "id" && k !== "confirm_token");
-  return keys.length === 1 && keys[0] === "status" && a.status === "paused";
-};
 
 function patchBody(a: Record<string, any>): Record<string, unknown> {
-  const { id: _i, confirm_token: _t, clear, ...rest } = a;
+  const { id: _i, clear, ...rest } = a;
   const body: Record<string, unknown> = { ...rest };
   for (const f of (clear ?? []) as string[]) body[f] = null;
   return body;
@@ -390,7 +392,7 @@ function updateLines(m: any, a: Record<string, any>): string[] {
 }
 
 // Effects as listed in the Update Monitor reference, "Effect of each change".
-function effectLines(m: any, a: Record<string, any>): string[] {
+function effectLines(m: any, a: Record<string, any>, after = false): string[] {
   const out: string[] = [];
   if (a.topic?.query !== undefined) {
     out.push("Changing the topic query clears the results found so far; the next run is judged like a first run, so results reported before may be reported again.");
@@ -403,11 +405,11 @@ function effectLines(m: any, a: Record<string, any>): string[] {
     out.push("The new condition applies from the next run.");
   }
   if ((a.clear ?? []).includes("webhook")) out.push("Events will no longer be pushed to the webhook.");
-  if (a.status === "active" && m.status !== "active") out.push("Resuming restarts scheduled, billed runs.");
+  if (a.status === "active" && (after || m.status !== "active")) out.push("Resuming restarts scheduled, billed runs.");
   return out;
 }
 
-async function previewUpdate(a: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer, apiKey: string): Promise<CallToolResult> {
+async function previewUpdate(a: Record<string, any>, ctx: HandlerContext | undefined): Promise<CallToolResult> {
   const conflict = conflictingClear(a);
   if (conflict) return err(conflict);
   const got = await getMonitor(ctx, a.id);
@@ -416,22 +418,25 @@ async function previewUpdate(a: Record<string, any>, ctx: HandlerContext | undef
   if ((a.topic && m.type !== "topic") || (a.page && m.type !== "page")) {
     return err(`Invalid arguments for \`monitor_update\`: monitor ${a.id} is a ${m.type} monitor.`);
   }
-  const lines = ["Not changed yet.", `Monitor ${m.monitor_id} (${m.type}, ${m.status}): ${m.name ?? ""}`, ...updateLines(m, a), ...effectLines(m, a)];
+  const lines = ["Preview only: nothing was changed.", `Monitor ${m.monitor_id} (${m.type}, ${m.status}): ${m.name ?? ""}`, ...updateLines(m, a), ...effectLines(m, a)];
   if ("schedule" in a || a.page?.urls !== undefined || a.status === "active") {
     lines.push(estimateCost({
       type: m.type, urls: (a.page?.urls ?? m.page?.urls ?? []).length, schedule: a.schedule ?? m.schedule,
     }));
   }
-  const { token, expiresAt } = issueToken({ secret, tool: "monitor_update", args: a, apiKey, fingerprint: settingsFingerprint(m) });
-  return ok(lines.join("\n") + "\n" + tokenFooter(token, expiresAt, "monitor_update"));
+  return ok(lines.join("\n"));
 }
 
-async function previewDelete(a: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer, apiKey: string): Promise<CallToolResult> {
+async function previewDelete(a: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null, apiKey: string): Promise<CallToolResult> {
+  if (!secret) return err(DELETE_OFF);
   const got = await getMonitor(ctx, a.id);
   if (!got.ok) return err(got.text);
   const lines = ["Not deleted yet.", renderMonitor(got.data), "Deleting the monitor stops its runs. This can't be undone."];
   const { token, expiresAt } = issueToken({ secret, tool: "monitor_delete", args: a, apiKey, fingerprint: settingsFingerprint(got.data) });
-  return ok(lines.join("\n") + "\n" + tokenFooter(token, expiresAt, "monitor_delete"));
+  // Observed 2026-12-03: an agent took "delete it" as the confirmation and deleted in the same reply.
+  return ok(lines.join("\n") + "\n" + tokenFooter(token, expiresAt, "monitor_delete") + "\n" +
+    "End your reply now: show the user the above and wait for their answer. Their asking to delete is not the confirmation; " +
+    "their reply to this preview is. Do not call monitor_delete in this reply.");
 }
 
 registerPreview("monitor_update", monitorUpdateTool, previewUpdate);
@@ -447,22 +452,19 @@ async function recheck(ctx: HandlerContext | undefined, id: string, fingerprint:
   return { ok: true as const };
 }
 
-export async function handleMonitorUpdate(a: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null): Promise<CallToolResult> {
-  const check = `Check with monitor_get whether monitor ${a.id} already shows the change before trying again.`;
-  if (isPauseOnly(a)) {
-    const out = await monitorCall(ctx, { method: "PATCH", path: `/monitors/${encodeId(a.id)}`, body: { status: "paused" }, write: true, label: LABEL, check });
-    if (!out.ok) return err(out.text);
-    return out.data?.monitor_id === a.id ? ok(`Paused.\n${renderMonitor(out.data)}`) : err(incomplete("monitor", check));
-  }
+export async function handleMonitorUpdate(a: Record<string, any>, ctx?: HandlerContext): Promise<CallToolResult> {
   const conflict = conflictingClear(a);
   if (conflict) return err(conflict);
-  const checked = checkToken("monitor_update", a, ctx, secret);
-  if (!checked.ok) return checked.result;
-  const re = await recheck(ctx, a.id, checked.fingerprint, "changed");
-  if (!re.ok) return re.result;
+  const check = `Check with monitor_get whether monitor ${a.id} already shows the change before trying again.`;
   const out = await monitorCall(ctx, { method: "PATCH", path: `/monitors/${encodeId(a.id)}`, body: patchBody(a), write: true, label: LABEL, check });
   if (!out.ok) return err(out.text);
-  return out.data?.monitor_id === a.id ? ok(`Updated.\n${renderMonitor(out.data)}`) : err(incomplete("monitor", check));
+  if (out.data?.monitor_id !== a.id) return err(incomplete("monitor", check));
+  const verb = a.status === "paused" ? "Paused." : a.status === "active" ? "Resumed." : "Updated.";
+  const notes = [
+    ...REPLACED_WHOLE.filter(([, get]) => get(a) !== undefined).map(([path]) => `${path} was replaced as a whole; values not listed were dropped.`),
+    ...effectLines(out.data, a, true),
+  ];
+  return ok([verb, renderMonitor(out.data), ...notes].join("\n"));
 }
 
 export async function handleMonitorDelete(a: Record<string, any>, ctx: HandlerContext | undefined, secret: Buffer | null): Promise<CallToolResult> {

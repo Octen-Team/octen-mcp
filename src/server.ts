@@ -92,6 +92,9 @@ export const WRITE_TOOL_NAMES: readonly string[] = [
   monitorPreviewTool.name,
 ];
 
+/** The one tool that cannot run without OCTEN_MCP_CONFIRM_SECRET. */
+export const NEEDS_SECRET = "monitor_delete";
+
 /** Parse a comma list of group names; `undefined` for absent or empty. */
 export function parseToolsets(raw: string | null | undefined): { toolsets?: ToolGroup[] } | { error: string } {
   if (raw === null || raw === undefined || raw.trim() === "") return {};
@@ -120,7 +123,7 @@ export function secretFor(transport: "stdio" | "http"): Buffer | null {
     secrets.set(transport, s);
     if (!s) {
       console.error("[octen-mcp] confirm_secret_missing: OCTEN_MCP_CONFIRM_SECRET is not set (or shorter than 32 bytes); " +
-        "monitor write tools are off and the server lists monitor tools read-only.");
+        "monitor_delete is off (it needs a signed confirmation); the other monitor tools are served.");
     }
   }
   return secrets.get(transport)!;
@@ -184,7 +187,7 @@ export interface CreateServerOptions {
   tools?: readonly string[];
   /** Tool groups to serve; with `tools`, the union of both. Neither given: every group. */
   toolsets?: readonly ToolGroup[];
-  /** Drop {@link WRITE_TOOL_NAMES}. Also forced when no confirmation secret is available. */
+  /** Drop {@link WRITE_TOOL_NAMES}. */
   readOnly?: boolean;
 }
 
@@ -207,7 +210,7 @@ export function createOctenServer(opts: CreateServerOptions): Server {
   );
 
   const secret = secretFor(opts.transport);
-  const readOnly = opts.readOnly === true || secret === null;
+  const readOnly = opts.readOnly === true;
   const narrowed = opts.tools || opts.toolsets;
   const wanted = new Set<string>([
     ...(opts.tools ?? []),
@@ -215,7 +218,9 @@ export function createOctenServer(opts: CreateServerOptions): Server {
   ]);
   const selected = enabledTools
     .filter((t) => !narrowed || wanted.has(t.name))
-    .filter((t) => !readOnly || !WRITE_TOOL_NAMES.includes(t.name));
+    .filter((t) => !readOnly || !WRITE_TOOL_NAMES.includes(t.name))
+    // Without the signing secret only the delete, which needs a confirmation token, cannot be served.
+    .filter((t) => secret !== null || t.name !== NEEDS_SECRET);
   const selectedNames = new Set(selected.map((t) => t.name));
   const byName = new Map(selected.map((t) => [t.name, t]));
 
@@ -329,9 +334,9 @@ export function createOctenServer(opts: CreateServerOptions): Server {
         case "monitor_preview":
           return await handleMonitorPreview(args ?? {}, ctx, secret);
         case "monitor_create":
-          return await handleMonitorCreate(args ?? {}, ctx, secret);
+          return await handleMonitorCreate(args ?? {}, ctx);
         case "monitor_update":
-          return await handleMonitorUpdate(args ?? {}, ctx, secret);
+          return await handleMonitorUpdate(args ?? {}, ctx);
         case "monitor_delete":
           return await handleMonitorDelete(args ?? {}, ctx, secret);
         case "monitor_trigger":

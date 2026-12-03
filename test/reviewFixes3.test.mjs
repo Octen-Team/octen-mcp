@@ -25,11 +25,11 @@ function reply(data) {
   return calls;
 }
 
-test("a monitor list reply without its monitors array issues no create token", async () => {
-  reply({});
-  const out = await w.handleMonitorPreview({ tool: "monitor_create", arguments: { type: "topic", name: "[t] a", topic: { query: "q" } } }, ctx, secret);
+test("a monitor list reply without its monitors array stops a create before any write", async () => {
+  const calls = reply({});
+  const out = await w.handleMonitorCreate({ type: "topic", name: "[t] a", topic: { query: "q" } }, ctx);
   assert.equal(out.isError, true);
-  assert.doesNotMatch(textOf(out), /confirm_token/);
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0);
 });
 
 test("update and delete previews refuse a record that is not the requested monitor", async () => {

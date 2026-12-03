@@ -66,6 +66,8 @@ export function encodeId(id: string): string {
 // /monitors may be served by another service than search; a deployment that calls services directly sets this.
 const MONITOR_API_BASE = (process.env.OCTEN_MONITOR_API_URL ?? "").replace(/\/+$/, "") || undefined;
 const MONITOR_URL_SETTING = MONITOR_API_BASE ? "OCTEN_MONITOR_API_URL" : "OCTEN_API_URL";
+// A 404 that is not Octen's usually means the origin does not serve /monitors.
+const ROUTE_HINT = ` If \`${MONITOR_URL_SETTING}\` is set, check that it points at the service that serves /monitors.`;
 
 export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorRequest): Promise<MonitorResult> {
   // Same rule as the search handlers: a transport's ctx is authoritative, no env fallback.
@@ -108,7 +110,7 @@ export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorR
   try {
     data = await resp.json();
   } catch (e) {
-    const text = bodyReadFailure(req.label, resp, e);
+    const text = bodyReadFailure(req.label, resp, e) + (resp.status === 404 ? ROUTE_HINT : "");
     // A torn body after a write is as uncertain as a reset: the API may have acted on it.
     return req.write
       ? { ok: false, uncertain: true, text: `Outcome unknown: ${text}. The request may already have taken effect. ${req.check ?? ""}`.trim() }
@@ -142,5 +144,6 @@ function envelopeFailure(req: MonitorRequest, resp: Response, data: any): { text
   }
 
   const outage = nonEnvelopeFailure(req.label, resp, data, MONITOR_URL_SETTING);
-  return outage ? { text: outage } : null;
+  if (!outage) return null;
+  return { text: resp.status === 404 && !isOctenEnvelope(data) ? outage + ROUTE_HINT : outage };
 }

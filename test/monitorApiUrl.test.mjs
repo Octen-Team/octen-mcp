@@ -34,3 +34,17 @@ test("a reply that is not Octen's names the setting that routed the monitor call
   assert.equal(out.ok, false);
   assert.match(out.text, /OCTEN_MONITOR_API_URL/);
 });
+
+test("a 404 that is not Octen's, JSON or HTML, points at the monitor URL setting; an Octen 404 does not", async () => {
+  const call = () => monitorCall(undefined, { method: "GET", path: "/monitors", write: false, label: "Octen Monitor" });
+  for (const [body, type] of [[JSON.stringify({ error: "not found" }), "application/json"], ["<html><body>404 page not found</body></html>", "text/html"]]) {
+    _setFetchForTests(async () => new Response(body, { status: 404, headers: { "Content-Type": type } }));
+    const out = await call();
+    assert.equal(out.ok, false);
+    assert.match(out.text, /OCTEN_MONITOR_API_URL/, type);
+  }
+  _setFetchForTests(async () => new Response(JSON.stringify({ code: 404101, msg: "Monitor not found", request_id: "r" }), { status: 404 }));
+  const octen = await call();
+  assert.doesNotMatch(octen.text, /OCTEN_MONITOR_API_URL/);
+  assert.match(octen.text, /404101/);
+});

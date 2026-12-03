@@ -20,9 +20,10 @@ function intervalMinutes(interval: string): number | null {
   return n >= lo && n <= hi ? n * { m: 1, h: 60, d: 1440 }[m[2] as "m" | "h" | "d"] : null;
 }
 
-/** An error message when the interval is outside the documented ranges, else null. */
-export function unsupportedInterval(schedule?: { interval?: string }): string | null {
+/** An error message for a schedule the API documents as invalid, else null. */
+export function scheduleProblem(schedule?: { interval?: string; cron?: string }): string | null {
   const i = schedule?.interval;
+  if (i !== undefined && schedule?.cron !== undefined) return "Invalid schedule: give interval or cron, not both.";
   return i !== undefined && intervalMinutes(i) === null
     ? `Unsupported schedule.interval "${i}": use ${INTERVAL_RANGES}, or a cron expression.` : null;
 }

@@ -8,7 +8,7 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { fingerprintOf, issueToken, verifyToken } from "./confirm.js";
 import { missingKeyMessage, type HandlerContext } from "./http.js";
 import { encodeId, monitorCall } from "./monitorApi.js";
-import { estimateCost, unsupportedInterval } from "./monitorPricing.js";
+import { estimateCost, scheduleProblem } from "./monitorPricing.js";
 import { renderMonitor } from "./monitorRender.js";
 import { validateArgs } from "./validate.js";
 
@@ -251,8 +251,8 @@ async function previewCreate(args: Record<string, any>, ctx: HandlerContext | un
   if ((args.type === "topic") !== Boolean(args.topic) || (args.type === "page") !== Boolean(args.page)) {
     return err('Invalid arguments for `monitor_create`: give `topic` for type "topic", or `page` for type "page".');
   }
-  const badInterval = unsupportedInterval(args.schedule);
-  if (badInterval) return err(badInterval);
+  const badSchedule = scheduleProblem(args.schedule);
+  if (badSchedule) return err(badSchedule);
   const listed = await listAll(ctx);
   if (!listed.ok) return err(listed.text);
   const matching = listed.monitors.filter((m) => matchesRequest(m, args));
@@ -284,6 +284,8 @@ export async function handleMonitorCreate(args: Record<string, any>, ctx?: Handl
   if ((body.type === "topic") !== Boolean(body.topic) || (body.type === "page") !== Boolean(body.page)) {
     return err('Invalid arguments for `monitor_create`: give `topic` for type "topic", or `page` for type "page".');
   }
+  const badSchedule = scheduleProblem(body.schedule);
+  if (badSchedule) return err(badSchedule);
   // Same name counts as a match, so a retried create whose reply was lost cannot add a second monitor.
   const listed = await listAll(ctx);
   if (!listed.ok) return err(listed.text);
@@ -423,7 +425,7 @@ function effectLines(m: any, a: Record<string, any>, after = false): string[] {
 }
 
 async function previewUpdate(a: Record<string, any>, ctx: HandlerContext | undefined): Promise<CallToolResult> {
-  const conflict = conflictingClear(a) ?? unsupportedInterval(a.schedule);
+  const conflict = conflictingClear(a) ?? scheduleProblem(a.schedule);
   if (conflict) return err(conflict);
   const got = await getMonitor(ctx, a.id);
   if (!got.ok) return err(got.text);
@@ -466,7 +468,7 @@ async function recheck(ctx: HandlerContext | undefined, id: string, fingerprint:
 }
 
 export async function handleMonitorUpdate(a: Record<string, any>, ctx?: HandlerContext): Promise<CallToolResult> {
-  const conflict = conflictingClear(a);
+  const conflict = conflictingClear(a) ?? scheduleProblem(a.schedule);
   if (conflict) return err(conflict);
   const check = `Check with monitor_get whether monitor ${a.id} already shows the change before trying again.`;
   const out = await monitorCall(ctx, { method: "PATCH", path: `/monitors/${encodeId(a.id)}`, body: patchBody(a), write: true, label: LABEL, check });

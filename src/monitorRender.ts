@@ -81,6 +81,9 @@ export function renderRuns(data: any): string {
 function itemLines(e: any, maxChars = FULL_CONTENT_CHARS): string[] {
   const lines = [`- [${e.change_status}] ${e.title ?? e.url ?? ""}`];
   if (e.title && e.url) lines.push(`  ${e.url}`);
+  if (typeof e.notified === "boolean") {
+    lines.push(`  event: ${e.notified ? "yes" : "no"}${typeof e.delivered === "boolean" ? `, delivered: ${e.delivered ? "yes" : "no"}` : ""}`);
+  }
   if (e.detected_at || e.run_id) lines.push(`  detected ${e.detected_at ?? ""}${e.run_id ? ` in ${e.run_id}` : ""}`.trimEnd());
   const changed = Object.entries(e.changed ?? {}).filter(([, c]: [string, any]) => c?.changed !== false);
   for (const [k, c] of changed as [string, any][]) lines.push(`  ${k}: ${show(c?.previous)} → ${show(c?.current)}`);

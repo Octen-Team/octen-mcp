@@ -63,6 +63,9 @@ export function encodeId(id: string): string {
   return encodeURIComponent(id);
 }
 
+// /monitors may be served by another service than search; a deployment that calls services directly sets this.
+const MONITOR_API_BASE = process.env.OCTEN_MONITOR_API_URL || undefined;
+
 export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorRequest): Promise<MonitorResult> {
   // Same rule as the search handlers: a transport's ctx is authoritative, no env fallback.
   // `.` and `..` survive encodeURIComponent and would be resolved to another route.
@@ -85,6 +88,7 @@ export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorR
       defaultTimeoutSec: MONITOR_TIMEOUT_SEC,
       canRaiseTimeout: false,
       retry: req.write ? "write" : "read",
+      base: MONITOR_API_BASE,
     });
   } catch (e) {
     if (!(e instanceof OctenHttpError)) throw e;

@@ -712,6 +712,8 @@ export interface RequestJsonOptions extends Omit<PostJsonOptions, "body"> {
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
   retry: "read" | "write";
+  /** Origin to call instead of OCTEN_API_URL (monitor calls use OCTEN_MONITOR_API_URL). */
+  base?: string;
 }
 
 const API_BASE = process.env.OCTEN_API_URL ?? "https://api.octen.ai";
@@ -772,7 +774,7 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
       // predates `bytes()`, which the runtime object has (verified on 6.28.0).
       // Keeping the global `Response` as this module's currency means callers
       // and `bodyReadFailure` need no undici types in their signatures.
-      const resp = (await fetchImpl(`${API_BASE}${target}`, {
+      const resp = (await fetchImpl(`${opts.base ?? API_BASE}${target}`, {
         method: opts.method,
         headers: {
           // Spread first so a caller cannot overwrite anything below by sending

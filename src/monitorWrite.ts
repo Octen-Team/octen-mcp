@@ -8,7 +8,7 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { fingerprintOf, issueToken, verifyToken } from "./confirm.js";
 import { missingKeyMessage, type HandlerContext } from "./http.js";
 import { encodeId, monitorCall } from "./monitorApi.js";
-import { estimateCost } from "./monitorPricing.js";
+import { estimateCost, unsupportedInterval } from "./monitorPricing.js";
 import { renderMonitor } from "./monitorRender.js";
 import { validateArgs } from "./validate.js";
 
@@ -251,6 +251,8 @@ async function previewCreate(args: Record<string, any>, ctx: HandlerContext | un
   if ((args.type === "topic") !== Boolean(args.topic) || (args.type === "page") !== Boolean(args.page)) {
     return err('Invalid arguments for `monitor_create`: give `topic` for type "topic", or `page` for type "page".');
   }
+  const badInterval = unsupportedInterval(args.schedule);
+  if (badInterval) return err(badInterval);
   const listed = await listAll(ctx);
   if (!listed.ok) return err(listed.text);
   const matching = listed.monitors.filter((m) => matchesRequest(m, args));
@@ -358,7 +360,8 @@ async function getMonitor(ctx: HandlerContext | undefined, id: string) {
   const got = await monitorCall(ctx, { method: "GET", path: `/monitors/${encodeId(id)}`, write: false, label: LABEL });
   const m = got.ok ? got.data : undefined;
   // A record without its settings cannot be shown to the user, so no confirmation may rest on it.
-  const complete = m && typeof m.name === "string" &&
+  const complete = m && typeof m.name === "string" && typeof m.status === "string" &&
+    m.schedule && (typeof m.schedule.interval === "string" || typeof m.schedule.cron === "string") &&
     ((m.type === "topic" && typeof m.topic?.query === "string") || (m.type === "page" && Array.isArray(m.page?.urls) && m.page.urls.length > 0));
   if (got.ok && (m?.monitor_id !== id || !complete)) {
     return { ok: false as const, text: `${LABEL}: the reply did not fully describe monitor ${id}; nothing was changed. Try again.` };
@@ -420,7 +423,7 @@ function effectLines(m: any, a: Record<string, any>, after = false): string[] {
 }
 
 async function previewUpdate(a: Record<string, any>, ctx: HandlerContext | undefined): Promise<CallToolResult> {
-  const conflict = conflictingClear(a);
+  const conflict = conflictingClear(a) ?? unsupportedInterval(a.schedule);
   if (conflict) return err(conflict);
   const got = await getMonitor(ctx, a.id);
   if (!got.ok) return err(got.text);

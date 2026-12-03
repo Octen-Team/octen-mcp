@@ -88,6 +88,9 @@ function itemLines(e: any, maxChars = FULL_CONTENT_CHARS): string[] {
     for (const [k, v] of Object.entries(e.fields)) lines.push(`  ${k}: ${show(v)}`);
   }
   if (e.highlight) lines.push(`  ${String(e.highlight).slice(0, 500)}`);
+  if (e.content_preview) lines.push(`  preview: ${String(e.content_preview).slice(0, 500)}`);
+  if (e.filtered) lines.push(`  filtered: ${show(e.filtered)}`);
+  if (e.error) lines.push(`  error: ${typeof e.error === "object" ? JSON.stringify(e.error) : show(e.error)}`);
   if (e.full_content) {
     const full = String(e.full_content);
     lines.push(`  full content: ${full.slice(0, maxChars)}${full.length > maxChars

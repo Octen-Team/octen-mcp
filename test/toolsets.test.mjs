@@ -115,7 +115,7 @@ test("the confirmation token never reaches the log", async () => {
       res.writeHead(200, { "Content-Type": "application/json" });
       const data = req.method === "DELETE"
         ? { monitor_id: "mon_new", status: "deleted" }
-        : { monitor_id: "mon_new", name: "n", type: "topic", status: "active", topic: { query: "q" } };
+        : { monitor_id: "mon_new", name: "n", type: "topic", status: "active", topic: { query: "q" }, schedule: { interval: "1h" } };
       res.end(JSON.stringify({ code: 0, request_id: "r", data }));
     });
   });

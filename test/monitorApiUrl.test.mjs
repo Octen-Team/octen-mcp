@@ -8,19 +8,29 @@ import assert from "node:assert/strict";
 
 process.env.OCTEN_API_KEY = "k";
 process.env.OCTEN_API_URL = "http://gateway.internal";
-process.env.OCTEN_MONITOR_API_URL = "http://monitor.internal";
+process.env.OCTEN_MONITOR_API_URL = "http://monitor.internal/";
 const { _setFetchForTests, requestJson } = await import("../dist/http.js");
 const { monitorCall } = await import("../dist/monitorApi.js");
 
 const seen = [];
+let reply = { code: 0, request_id: "r", data: { monitors: [], next_cursor: "" } };
 _setFetchForTests(async (url) => {
-  seen.push(new URL(String(url)).origin);
-  return new Response(JSON.stringify({ code: 0, request_id: "r", data: { monitors: [], next_cursor: "" } }));
+  seen.push(String(url));
+  return new Response(JSON.stringify(reply));
 });
 
 test("monitor calls use OCTEN_MONITOR_API_URL and other calls keep OCTEN_API_URL", async () => {
   await monitorCall(undefined, { method: "GET", path: "/monitors", write: false, label: "Octen Monitor" });
   await monitorCall(undefined, { method: "DELETE", path: "/monitors/mon_1", write: true, label: "Octen Monitor" });
   await requestJson({ apiKey: "k", method: "POST", path: "/search", body: {}, label: "Octen Search", defaultTimeoutSec: 5, retry: "read" });
-  assert.deepEqual(seen, ["http://monitor.internal", "http://monitor.internal", "http://gateway.internal"]);
+  // The trailing slash in the setting does not double the path separator.
+  assert.deepEqual(seen, ["http://monitor.internal/monitors", "http://monitor.internal/monitors/mon_1", "http://gateway.internal/search"]);
+});
+
+test("a reply that is not Octen's names the setting that routed the monitor call", async () => {
+  reply = { hello: "not octen" };
+  const out = await monitorCall(undefined, { method: "GET", path: "/monitors", write: false, label: "Octen Monitor" });
+  reply = { code: 0, request_id: "r", data: { monitors: [], next_cursor: "" } };
+  assert.equal(out.ok, false);
+  assert.match(out.text, /OCTEN_MONITOR_API_URL/);
 });

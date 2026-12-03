@@ -64,7 +64,8 @@ export function encodeId(id: string): string {
 }
 
 // /monitors may be served by another service than search; a deployment that calls services directly sets this.
-const MONITOR_API_BASE = process.env.OCTEN_MONITOR_API_URL || undefined;
+const MONITOR_API_BASE = (process.env.OCTEN_MONITOR_API_URL ?? "").replace(/\/+$/, "") || undefined;
+const MONITOR_URL_SETTING = MONITOR_API_BASE ? "OCTEN_MONITOR_API_URL" : "OCTEN_API_URL";
 
 export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorRequest): Promise<MonitorResult> {
   // Same rule as the search handlers: a transport's ctx is authoritative, no env fallback.
@@ -140,6 +141,6 @@ function envelopeFailure(req: MonitorRequest, resp: Response, data: any): { text
     };
   }
 
-  const outage = nonEnvelopeFailure(req.label, resp, data);
+  const outage = nonEnvelopeFailure(req.label, resp, data, MONITOR_URL_SETTING);
   return outage ? { text: outage } : null;
 }

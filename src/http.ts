@@ -471,7 +471,7 @@ export interface PostJsonOptions {
  * Whatever the body said about itself is quoted, capped, because it is the
  * only clue to which hop answered.
  */
-export function nonEnvelopeFailure(label: string, resp: Response, data: unknown): string | null {
+export function nonEnvelopeFailure(label: string, resp: Response, data: unknown, setting = "OCTEN_API_URL"): string | null {
   const ok = resp.status >= 200 && resp.status < 300;
   if (ok && isOctenEnvelope(data)) return null;
 
@@ -481,7 +481,7 @@ export function nonEnvelopeFailure(label: string, resp: Response, data: unknown)
   const said = found ? ` — ${found.length > 200 ? `${found.slice(0, 200)}…` : found}` : "";
   if (ok) {
     return `${label}: HTTP ${resp.status}${said}, but the body is not an Octen response ` +
-      "(it carries no `request_id`) — if `OCTEN_API_URL` is set, check where it points.";
+      `(it carries no \`request_id\`) — if \`${setting}\` is set, check where it points.`;
   }
   // A failing status can still come with a `request_id` and no error code to
   // pass on. The id is what lets someone trace the failure, so it is kept —
@@ -864,7 +864,7 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
         `Network error calling ${label}: ${detail}` +
         (code === "UND_ERR_CONNECT_TIMEOUT" || code === "ECONNREFUSED"
           ? proxyConfigured
-            ? " — a proxy is configured in the environment and was used; check it allows api.octen.ai."
+            ? ` — a proxy is configured in the environment and was used; check it allows ${new URL(opts.base ?? API_BASE).host}.`
             : " — could not establish a connection. If this machine requires an HTTP proxy, set HTTPS_PROXY."
           : ""),
         write && !RETRYABLE_PRE_SEND.includes(code),

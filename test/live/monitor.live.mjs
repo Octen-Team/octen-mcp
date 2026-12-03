@@ -14,7 +14,7 @@ if (process.env.OCTEN_LIVE_MONITOR !== "1" || !KEY) {
 }
 const SEARCH_API = process.env.OCTEN_API_URL ?? "https://api.octen.ai";
 // Direct checks and cleanup go where the server sends monitor calls.
-const API = (process.env.OCTEN_MONITOR_API_URL || SEARCH_API).replace(/\/+$/, "");
+const API = (process.env.OCTEN_MONITOR_API_URL ?? "").replace(/\/+$/, "") || SEARCH_API;
 const STAMP = `${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
 const NAME = `[sdk-live] mcp ${STAMP}`;
 let failures = 0;

@@ -48,3 +48,10 @@ test("a 404 that is not Octen's, JSON or HTML, points at the monitor URL setting
   assert.doesNotMatch(octen.text, /OCTEN_MONITOR_API_URL/);
   assert.match(octen.text, /404101/);
 });
+
+test("a 404 whose body cannot be read gets the transport diagnosis, not the routing hint", async () => {
+  _setFetchForTests(async () => new Response(new ReadableStream({ start(c) { c.error(new Error("socket hang up")); } }), { status: 404 }));
+  const out = await monitorCall(undefined, { method: "GET", path: "/monitors", write: false, label: "Octen Monitor" });
+  assert.equal(out.ok, false);
+  assert.doesNotMatch(out.text, /OCTEN_MONITOR_API_URL/);
+});

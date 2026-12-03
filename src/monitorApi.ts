@@ -110,7 +110,7 @@ export async function monitorCall(ctx: HandlerContext | undefined, req: MonitorR
   try {
     data = await resp.json();
   } catch (e) {
-    const text = bodyReadFailure(req.label, resp, e) + (resp.status === 404 ? ROUTE_HINT : "");
+    const text = bodyReadFailure(req.label, resp, e) + (resp.status === 404 && e instanceof SyntaxError ? ROUTE_HINT : "");
     // A torn body after a write is as uncertain as a reset: the API may have acted on it.
     return req.write
       ? { ok: false, uncertain: true, text: `Outcome unknown: ${text}. The request may already have taken effect. ${req.check ?? ""}`.trim() }

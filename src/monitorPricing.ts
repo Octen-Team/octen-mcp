@@ -38,7 +38,7 @@ export function estimateCost(p: { type: "topic" | "page"; urls?: number; schedul
     : "topic: $2 per 1,000 runs";
   const run = `$${perRun.toFixed(3)}`;
   if (p.schedule?.cron) {
-    return `Estimated cost: ${run} per run (${unit}); how many runs depends on the cron expression. ${RULES}`;
+    return `Estimated cost: ${run} per run (${unit}); how many runs depends on the cron expression, and the API refuses one whose runs are not at least 5 minutes apart. ${RULES}`;
   }
   const interval = p.schedule?.interval;
   const minutes = intervalMinutes(interval ?? "1h");

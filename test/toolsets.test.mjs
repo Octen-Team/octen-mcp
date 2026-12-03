@@ -8,7 +8,7 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { startHttp, waitForStderr } from "./helpers.mjs";
+import { ambientEnv, startHttp, waitForStderr } from "./helpers.mjs";
 
 const SECRET = "s".repeat(40);
 const STDIO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.js");
@@ -75,7 +75,7 @@ test("HTTP: unknown group and bad read_only values are refused with the valid ch
 
 function stdioList(env) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [STDIO], { env: { ...process.env, OCTEN_API_KEY: "k", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [STDIO], { env: { ...ambientEnv(), OCTEN_API_KEY: "k", ...env }, stdio: ["pipe", "pipe", "pipe"] });
     let out = "";
     let err = "";
     const timer = setTimeout(() => { child.kill(); reject(new Error(`no answer: ${err}`)); }, 8000);

@@ -159,7 +159,7 @@ test("an uncertain trigger says to look for a new manual run", async () => {
 
 test("annotations follow the spec table", () => {
   const pick = ({ readOnlyHint, destructiveHint, idempotentHint, openWorldHint }) => ({ readOnlyHint, destructiveHint, idempotentHint, openWorldHint });
-  assert.deepEqual(pick(w.monitorUpdateTool.annotations), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
+  assert.deepEqual(pick(w.monitorUpdateTool.annotations), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
   assert.deepEqual(pick(w.monitorDeleteTool.annotations), { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false });
   assert.deepEqual(pick(w.monitorTriggerTool.annotations), { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
 });

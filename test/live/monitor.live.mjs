@@ -133,8 +133,7 @@ try {
   check("confirmed delete", !del.isError && del.text === `Deleted ${id}.`, del.text);
   const gone = await mcp(port, "", "monitor_get", { id });
   check("get after delete: 404101", gone.isError && /404101/.test(gone.text), gone.text);
-  if (!gone.isError) failures++;
-  else created.delete(id);
+  if (/404101/.test(gone.text)) created.delete(id);
 } finally {
   for (const id of created) {
     const r = await api("DELETE", `/monitors/${id}`);

@@ -743,7 +743,9 @@ function withQuery(path: string, query?: RequestJsonOptions["query"]): string {
 
 async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
   const { path: basePath, body, label, timeoutSec, defaultTimeoutSec, canRaiseTimeout = true, apiKey, forward } = opts;
-  const path = withQuery(basePath, opts.query);
+  // Query values (name filters, cursors) stay out of the traces: only the base path is logged.
+  const target = withQuery(basePath, opts.query);
+  const path = basePath;
   const write = opts.retry === "write";
   const retryable = write ? RETRYABLE_WRITE_CODES : RETRYABLE_CODES;
   const effectiveTimeoutSec = timeoutSec ?? defaultTimeoutSec;
@@ -770,7 +772,7 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
       // predates `bytes()`, which the runtime object has (verified on 6.28.0).
       // Keeping the global `Response` as this module's currency means callers
       // and `bodyReadFailure` need no undici types in their signatures.
-      const resp = (await fetchImpl(`${API_BASE}${path}`, {
+      const resp = (await fetchImpl(`${API_BASE}${target}`, {
         method: opts.method,
         headers: {
           // Spread first so a caller cannot overwrite anything below by sending

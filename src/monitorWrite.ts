@@ -298,7 +298,7 @@ const CLEARABLE = ["condition", "webhook", "email", "metadata"] as const;
 export const monitorUpdateTool: Tool = {
   name: "monitor_update",
   title: "Change a monitor",
-  annotations: { title: "Change a monitor", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  annotations: { title: "Change a monitor", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   description:
     "Change a monitor, or pause / resume it (status). Sends only the fields given; lists such as page.urls, output_schema, " +
     "domains, email.to and metadata replace the stored ones whole. `clear` removes condition, webhook, email or metadata. " +

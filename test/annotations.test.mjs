@@ -77,7 +77,7 @@ const MONITOR_TABLE = {
   monitor_create: [false, false, false, true],
   monitor_list: [true, false, true, false],
   monitor_get: [true, false, true, false],
-  monitor_update: [false, true, false, false],
+  monitor_update: [false, true, false, true],
   monitor_delete: [false, true, true, false],
   monitor_trigger: [false, false, false, true],
   monitor_runs: [true, false, true, false],

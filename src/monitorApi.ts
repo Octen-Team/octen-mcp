@@ -50,11 +50,10 @@ export interface MonitorRequest {
 export function stripSecrets<T>(v: T, parent = ""): T {
   if (Array.isArray(v)) return v.map((x) => stripSecrets(x, parent)) as T;
   if (v && typeof v === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      if (!(parent === "webhook" && k === "secret")) out[k] = stripSecrets(val, k);
-    }
-    return out as T;
+    // fromEntries creates own data properties, so a user key named __proto__ survives.
+    return Object.fromEntries(Object.entries(v as Record<string, unknown>)
+      .filter(([k]) => !(parent === "webhook" && k === "secret"))
+      .map(([k, val]) => [k, stripSecrets(val, k)])) as T;
   }
   return v;
 }

@@ -41,7 +41,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
 import {
-  createOctenServer, VERSION, AVAILABLE_TOOL_NAMES, KNOWN_TOOL_NAMES, parseToolsets, parseReadOnly, secretFor, type ToolGroup,
+  createOctenServer, VERSION, AVAILABLE_TOOL_NAMES as AVAILABLE_ALL, KNOWN_TOOL_NAMES, parseToolsets, parseReadOnly, secretFor, type ToolGroup, WRITE_TOOL_NAMES,
 } from "./server.js";
 import { logEvent, envInt, forwardableHeaders } from "./http.js";
 import {
@@ -371,22 +371,30 @@ type ToolSelection = { tools?: readonly string[]; toolsets?: readonly ToolGroup[
 
 /** `?tools=`, `?toolsets=` and `?read_only=` together; see {@link parseToolNames} for `tools`. */
 function parseToolSelection(query: URLSearchParams): ToolSelection | { error: string } {
-  const names = parseToolNames(query);
+  const ro = parseReadOnly(query.get("read_only"));
+  if ("error" in ro) return ro;
+  const names = parseToolNames(query, secretFor("http") === null, ro.readOnly);
   if ("error" in names) return names;
   const groups = parseToolsets(query.get("toolsets"));
   if ("error" in groups) return groups;
-  const ro = parseReadOnly(query.get("read_only"));
-  if ("error" in ro) return ro;
   return { tools: names.tools, toolsets: groups.toolsets, readOnly: ro.readOnly };
 }
 
-function parseToolNames(query: URLSearchParams): { tools?: readonly string[] } | { error: string } {
+function parseToolNames(query: URLSearchParams, writesOff = false, readOnly = false): { tools?: readonly string[] } | { error: string } {
   const raw = query.get("tools");
   // Absent, or present-but-empty (`?tools=`): no selection, serve everything.
   if (raw === null || raw.trim() === "") return {};
 
   const asked = raw.split(",").map((s) => s.trim()).filter((s) => s !== "");
-  const rejected = asked.filter((n) => !AVAILABLE_TOOL_NAMES.includes(n));
+  // Without the confirmation secret the write tools cannot be served; say so rather than come up empty.
+  const AVAILABLE_TOOL_NAMES = writesOff ? AVAILABLE_ALL.filter((n) => !WRITE_TOOL_NAMES.includes(n)) : AVAILABLE_ALL;
+  const disabledWrites = writesOff && !readOnly ? asked.filter((n) => WRITE_TOOL_NAMES.includes(n)) : [];
+  if (disabledWrites.length) {
+    return { error: `${disabledWrites.map((n) => JSON.stringify(n)).join(", ")} cannot be served: monitor writes are off on this ` +
+      `deployment (OCTEN_MCP_CONFIRM_SECRET is not set). Available: ${AVAILABLE_TOOL_NAMES.join(", ")}.` };
+  }
+  const known = writesOff && readOnly ? AVAILABLE_ALL : AVAILABLE_TOOL_NAMES;
+  const rejected = asked.filter((n) => !known.includes(n));
   if (rejected.length > 0) {
     // Both are refused, but not for the same reason, and saying so is the
     // whole point: a real tool name that this deployment does not serve is not

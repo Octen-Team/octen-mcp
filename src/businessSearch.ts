@@ -425,7 +425,7 @@ function formatTable(key: string, t: any): FactGroup {
 
 // `rows` marks a table: its rows depend on the section labels above them, so they are shown
 // in order and stop at the first that does not fit, with the remainder counted.
-type FactGroup = { lines: string[]; head: number; rows?: number };
+type FactGroup = { lines: string[]; head: number; rows?: number; counted?: boolean };
 
 function formatFacts(facts: unknown): string[] {
   // An array is rendered like an array field, so it goes through the same budget.
@@ -453,12 +453,17 @@ function formatFacts(facts: unknown): string[] {
       if (shown.every((x) => x == null || typeof x !== "object")) {
         const values = shown.map((x) => flattenFacts(x, true)).filter(Boolean);
         if (values.length) groups.push({ lines: [`${k}: ${values.join("; ")}${more}`], head: 0 });
+        else if (more) groups.push({ lines: [`${k}:${more}`], head: 0 });
       } else {
         const items = shown.map((x) => flattenFacts(x, true).trim()).filter(Boolean);
-        if (!items.length) continue;
+        // Entries beyond the cap still get counted, even when every shown one was empty.
+        if (!items.length) {
+          if (more) groups.push({ lines: [`${k}:${more}`], head: 0 });
+          continue;
+        }
         const lines = [`${k} (${v.length}):`, ...items.map((x) => `  - ${x}`)];
         if (more) lines.push(`  (+${v.length - FACT_ITEMS_SHOWN} more)`);
-        groups.push({ lines, head: 1 });
+        groups.push({ lines, head: 1, counted: Boolean(more) });
       }
     } else {
       const f = flattenFacts(v, true);
@@ -482,7 +487,7 @@ function formatFacts(facts: unknown): string[] {
   if (facts1) put(facts1);
 
   const OMITTED = "  - (omitted: too long for the facts budget)";
-  const isData = (line: string) => line.trim() !== "" && !line.startsWith("  (+");
+
   for (const g of groups) {
     const heads = g.lines.slice(0, g.head);
     const body = g.lines.slice(g.head);
@@ -502,7 +507,9 @@ function formatFacts(facts: unknown): string[] {
     });
     if (keep.some((k) => !k)) truncated = true;
     // A heading never stands alone: without a data line that fits, the whole group goes.
-    if (g.head > 0 && !body.some((line, i) => keep[i] && isData(line))) {
+    // The count line closing a list is not data; nothing else in a body is a marker.
+    const isData = (line: string, i: number) => line.trim() !== "" && !(g.counted && i === body.length - 1);
+    if (g.head > 0 && !body.some((line, i) => keep[i] && isData(line, i))) {
       if (body.length) truncated = true;
       continue;
     }

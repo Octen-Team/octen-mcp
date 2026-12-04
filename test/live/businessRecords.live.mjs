@@ -40,8 +40,11 @@ const port = srv.port;
 try {
   const f4 = await call(port, { query: "Apple insider Form 4 sales", count: 1, entities: { enable: false }, records: { count: 3 } });
   const f4b = filings(f4.text);
-  check("Form 4: one to three filings, each with form, parties and transactions",
-    !f4.isError && f4b.length >= 1 && f4b.length <= 3 && f4b.every((b) => /\*\*Facts:\*\* form=4, /.test(b) && /\*\*Parties:\*\* .*\(company, issuer; sec_cik=/.test(b) && /^transactions \(\d+\):$/m.test(b)),
+  // The query is text, not a form filter: other forms may come back, so check the Form 4s among them.
+  const form4 = f4b.filter((b) => /\*\*Facts:\*\* form=4, /.test(b));
+  check("Form 4: up to three filings, the Form 4s with parties and transactions",
+    !f4.isError && f4b.length >= 1 && f4b.length <= 3 && form4.length >= 1 &&
+    form4.every((b) => /\*\*Parties:\*\* .*\(company, issuer; sec_cik=/.test(b) && /^transactions \(\d+\):$/m.test(b)),
     f4.text);
 
   const q = await call(port, {

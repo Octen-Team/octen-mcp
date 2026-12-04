@@ -483,3 +483,15 @@ test("business_search: line breaks in a table caption or units stay on the headi
   const text = await render({ records: [{ title: "c", facts: { table: { caption: "STATEMENTS\n\nOF OPERATIONS", units: "(in\nmillions)", rows: [["A", "1"]] } } }] });
   assert.match(text, /^table: STATEMENTS OF OPERATIONS \(\(in millions\)\)$/m);
 });
+
+// ---- full-branch review on 217a79a -------------------------------------------
+
+test("business_search: a table row whose label starts with (+ is data, not a marker", async () => {
+  const text = await render({ records: [{ title: "p", facts: { table: { caption: "Cash", rows: [["(+/-) Change in cash", "1,234"]] } } }] });
+  assert.match(text, /^table: Cash\n {2}\(\+\/-\) Change in cash \| 1,234$/m);
+});
+
+test("business_search: an array whose first ten entries are empty still says more remain", async () => {
+  const text = await render({ records: [{ title: "n", facts: { form: "4", transactions: [...Array(10).fill(null), { shares: 1 }] } }] });
+  assert.match(text, /^transactions: \(\+1 more\)$/m);
+});

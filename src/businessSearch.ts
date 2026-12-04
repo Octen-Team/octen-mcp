@@ -358,7 +358,7 @@ function flattenFacts(v: unknown, nested = false): string {
   if (typeof v === "object") {
     return Object.entries(v as Record<string, unknown>)
       .map(([k, val]) => {
-        const f = flattenFacts(val, true);
+        const f = flattenFacts(val, true).trim();
         return f ? `${k}=${f}` : "";
       })
       .filter(Boolean)
@@ -447,7 +447,9 @@ function formatFacts(facts: unknown): string[] {
       if (shown.every((x) => x == null || typeof x !== "object")) {
         groups.push({ lines: [`${k}: ${shown.map((x) => flattenFacts(x, true)).filter(Boolean).join("; ")}${more}`], head: 0 });
       } else {
-        const lines = [`${k} (${v.length}):`, ...shown.map((x) => `  - ${flattenFacts(x, true)}`)];
+        const items = shown.map((x) => flattenFacts(x, true).trim()).filter(Boolean);
+        if (!items.length) continue;
+        const lines = [`${k} (${v.length}):`, ...items.map((x) => `  - ${x}`)];
         if (more) lines.push(`  (+${v.length - FACT_ITEMS_SHOWN} more)`);
         groups.push({ lines, head: 1 });
       }

@@ -434,3 +434,13 @@ test("business_search: a table with no data rows is not shown", async () => {
   assert.ok(!/^empty: /m.test(text), text);
   assert.ok(!/^blank: /m.test(text), text);
 });
+
+test("business_search: empty list items are not rendered, and an all-empty list is not shown", async () => {
+  const text = await render({
+    records: [{ title: "e", facts: { mixed: [{}, null, { shares: 1 }, { note: " " }], empty: [{}, { a: null }] } }],
+  });
+  assert.match(text, /^mixed \(4\):\n {2}- shares=1$/m);
+  assert.ok(!/^ {2}- *$/m.test(text), "no empty bullet");
+  assert.ok(!/note=/.test(text), "a whitespace-only value is empty");
+  assert.ok(!/^empty/m.test(text), text);
+});

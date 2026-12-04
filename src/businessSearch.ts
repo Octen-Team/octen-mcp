@@ -8,6 +8,9 @@
  * carry what the model would otherwise have to read a dozen pages to assemble,
  * so a company question costs a fraction of the context it used to.
  *
+ * It also returns `records`: SEC filings (EDGAR) matching the query, each with
+ * the parties involved and a `facts` object whose shape varies by form.
+ *
  * Same envelope (`{code, msg, data, meta}`) and `x-api-key` auth as search.
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -30,17 +33,17 @@ export const businessSearchTool: Tool = {
     destructiveHint: false,
   },
   description:
-    `Look up a company or a person and get a structured card back, plus the ranked sources behind it. A company card carries the profile, identifiers, financial and stock metrics, key people and recent announcements; a person card carries the current position, career history and recent activity. Name two companies in one query and you get a card for each, same fields, ready to compare. Set \`entities.enable\` to false for a plain ranked list instead.
+    `Look up a company or a person and get a structured card back, plus the ranked sources behind it. A company card carries the profile, identifiers, financial and stock metrics, key people and recent announcements; a person card carries the current position, career history and recent activity. Name two companies in one query and you get a card for each, same fields, ready to compare. It also returns matching SEC filings (EDGAR) with their parties and key facts: Form 4 insider trades, 10-K and 10-Q financial tables, 8-K events. Set \`entities.enable\` or \`records.enable\` to false to leave out the cards or the filings.
 
-USE FOR **any** question about a company or the people in one, including the numbers: revenue, net income, gross profit by quarter and year, share price and 52-week range, funding rounds and who led them, headcount and web traffic, key people and their titles, career history, recent announcements. Also "what does this company do", due diligence, and how two of them compare.
+USE FOR **any** question about a company or the people in one, including the numbers: revenue, net income, gross profit by quarter and year, share price and 52-week range, funding rounds and who led them, headcount and web traffic, key people and their titles, career history, recent announcements. Also insider buying and selling, figures as filed with the SEC, "what does this company do", due diligence, and how two of them compare.
 
 The card already holds those figures, so a question like "what was their revenue last quarter" is one call here. Reaching for \`search\` means reading a dozen pages for numbers this returns directly, and far more context for the same facts.
 
 NOT FOR breaking coverage of an event — use \`news_search\`, which returns articles and storylines. NOT FOR general web pages — use \`search\`.
 
-Examples: "NVIDIA company overview", "Lisa Su AMD CEO", "compare Stripe and Adyen payment processing", "semiconductor supply chain outlook".
+Examples: "NVIDIA company overview", "Lisa Su AMD CEO", "Apple insider sales Form 4", "compare Stripe and Adyen payment processing", "semiconductor supply chain outlook".
 
-keywords: company, business, due diligence, competitor, executive, CEO, founder, funding, valuation, revenue, earnings, stock, profile, who is, what does company do, compare companies`,
+keywords: company, business, SEC filing, 10-K, 10-Q, 8-K, Form 4, insider trading, due diligence, competitor, executive, CEO, founder, funding, valuation, revenue, earnings, stock, profile, who is, what does company do, compare companies`,
   inputSchema: {
     type: "object",
     properties: {
@@ -53,9 +56,9 @@ keywords: company, business, due diligence, competitor, executive, CEO, founder,
         type: "object",
         description:
           "The company and person cards. On by default — omit to use the " +
-          "server default, or disable for a plain ranked list. The domain, " +
-          "time and language filters apply to the ranked results only, never " +
-          "to the cards.",
+          "server default, or disable to leave them out (filings are set " +
+          "separately in `records`). The domain, time and language filters " +
+          "never apply to the cards.",
         properties: {
           enable: { type: "boolean", default: true, description: "Whether to return entity cards." },
           count: {
@@ -81,6 +84,31 @@ keywords: company, business, due diligence, competitor, executive, CEO, founder,
           },
         },
       },
+      records: {
+        type: "object",
+        description:
+          "SEC filings (EDGAR) that match the query, with their parties and key " +
+          "facts. On by default — omit to use the server default. Filtered by " +
+          "the time range on the filing date; the domain and language filters do " +
+          "not apply, and records are not deduplicated against the ranked results. " +
+          "With full_content enabled, each record's full text also counts toward " +
+          "full_content billing.",
+        properties: {
+          enable: { type: "boolean", default: true, description: "Whether to return filings." },
+          count: {
+            type: "integer",
+            minimum: 1,
+            maximum: 20,
+            default: 5,
+            description: "Max filings to return (1-20).",
+          },
+          sources: {
+            type: "array",
+            items: { type: "string", enum: ["edgar"] },
+            description: "Data sources to search. Empty or omitted searches every available source.",
+          },
+        },
+      },
     },
     required: ["query"],
   },
@@ -99,6 +127,7 @@ interface BusinessSearchArgs {
   highlight?: { enable?: boolean; max_tokens?: number };
   full_content?: { enable?: boolean; max_tokens?: number };
   entities?: { enable?: boolean; count?: number; max_activities?: number; max_news?: number };
+  records?: { enable?: boolean; count?: number; sources?: string[] };
   timeout?: number;
 }
 
@@ -304,6 +333,232 @@ function formatEntity(e: any, idx: number, total: number): string {
   return lines.join("\n");
 }
 
+// `facts` vary by form (Form 4 transactions, 10-Q tables, a 60-item xbrl array).
+// Each kind is capped, then the whole record, so one filing cannot take over the context.
+const FACT_ITEMS_SHOWN = 10;
+const TABLE_ROWS_SHOWN = 40;
+const FACT_TEXT_MAX = 300;
+const FACTS_MAX = 4000;
+const CAPTION_MAX = 200;
+const CELL_MAX = 80;
+const TABLE_COLS_SHOWN = 12;
+const LEAF_MAX = 120;
+
+/**
+ * `flatten` for facts: arrays at any depth keep FACT_ITEMS_SHOWN items and a count,
+ * nested text is clipped at LEAF_MAX, and numbers are never clipped.
+ */
+function flattenFacts(v: unknown, nested = false): string {
+  if (v == null) return "";
+  if (Array.isArray(v)) {
+    const shown = v.slice(0, FACT_ITEMS_SHOWN).map((x) => flattenFacts(x, nested)).filter(Boolean);
+    if (v.length > FACT_ITEMS_SHOWN) shown.push(`(+${v.length - FACT_ITEMS_SHOWN} more)`);
+    return shown.join("; ");
+  }
+  if (typeof v === "object") {
+    return Object.entries(v as Record<string, unknown>)
+      .map(([k, val]) => {
+        const f = flattenFacts(val, true).trim();
+        return f ? `${k}=${f}` : "";
+      })
+      .filter(Boolean)
+      .join(", ");
+  }
+  if (typeof v !== "string") return String(v);
+  // Line breaks inside a value would break the line structure the output relies on.
+  const t = v.replace(/\s+/g, " ").trim();
+  return nested ? clip(t, LEAF_MAX) : t;
+}
+
+function clip(s: string, max = FACT_TEXT_MAX): string {
+  return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
+}
+
+
+function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {
+  return typeof v === "object" && v != null && !Array.isArray(v) && Array.isArray((v as any).rows);
+}
+
+// Clipped per cell, never per line, so no column silently disappears; pipes and
+// line breaks inside a cell are escaped so they cannot read as structure.
+function cell(x: unknown, keepEnd = false): string {
+  const one = (t: string) => t.replace(/\s+/g, " ").trim();
+  // Headers and row labels often differ only at the end (a date, an attribution), so they lose their middle.
+  const short = (t: string) => t.length <= CELL_MAX || !keepEnd ? clip(t, CELL_MAX)
+    : `${t.slice(0, CELL_MAX / 2)}…${t.slice(t.length - (CELL_MAX / 2 - 1))}`;
+  const text = typeof x === "string" ? short(one(x)) : one(flattenFacts(x, true));
+  return text.replace(/[\\|]/g, "\\$&");
+}
+
+/** The label column plus at most TABLE_COLS_SHOWN value columns, the same cut for header and rows. */
+function cells(row: unknown, isHeader = false): string {
+  if (!Array.isArray(row)) return cell(row, isHeader);
+  const c = row.slice(0, TABLE_COLS_SHOWN + 1).map((x, i) => cell(x, isHeader || i === 0));
+  while (c.length && !c[c.length - 1]) c.pop();
+  if (isHeader && c.length && !c[0]) c.shift();
+  const extra = row.length - 1 - TABLE_COLS_SHOWN;
+  // Blank only if the whole row is; values past the column cap still count as content.
+  if (!c.some(Boolean) && !(extra > 0 && row.slice(TABLE_COLS_SHOWN + 1).some((x) => cell(x)))) return "";
+  const more = extra > 0 ? `(+${extra} more columns)` : "";
+  return c.length ? `${c.join(" | ")}${more && ` ${more}`}` : more;
+}
+
+/** `head` lines (caption, columns) come first; the budget never shows a row without them. */
+function formatTable(key: string, t: any): FactGroup {
+  const meta = [
+    typeof t.units === "string" && t.units ? clip(flattenFacts(t.units)) : "",
+    typeof t.pieces === "number" && t.pieces > 1 ? `piece ${t.piece ?? "?"} of ${t.pieces}` : "",
+    ...Object.entries(t)
+      .filter(([k, v]) => !["rows", "header", "caption", "units", "piece", "pieces"].includes(k)
+        && (v == null || typeof v !== "object"))
+      .map(([k, v]) => (flattenFacts(v) ? `${k}=${typeof v === "string" ? clip(flattenFacts(v)) : flattenFacts(v)}` : "")),
+  ].filter(Boolean);
+  // The caption is clipped on its own so the units and scale after it survive.
+  const caption = typeof t.caption === "string" ? clip(flattenFacts(t.caption), CAPTION_MAX) : "";
+  const out = [`${key}: ${caption}${meta.length ? `${caption ? " " : ""}(${meta.join("; ")})` : ""}`];
+  if (Array.isArray(t.header) && t.header.some((h: unknown) => flattenFacts(h).trim())) {
+    out.push(`  columns: ${cells(t.header, true)}`);
+  }
+  const head = out.length;
+  const rows = t.rows.map((r: unknown) => cells(r)).filter(Boolean);
+  out.push(...rows.slice(0, TABLE_ROWS_SHOWN).map((r: string) => `  ${r}`));
+  return { lines: out, head, rows: rows.length };
+}
+
+// `rows` marks a table: its rows depend on the section labels above them, so they are shown
+// in order and stop at the first that does not fit, with the remainder counted.
+type FactGroup = { lines: string[]; head: number; rows?: number; counted?: boolean };
+
+function formatFacts(facts: unknown): string[] {
+  // An array is rendered like an array field, so it goes through the same budget.
+  if (Array.isArray(facts)) return formatFacts({ facts });
+  if (facts == null || typeof facts !== "object") {
+    const f = typeof facts === "string" ? clip(flattenFacts(facts)) : flattenFacts(facts);
+    return f ? [`**Facts:** ${f}`] : [];
+  }
+  // `form` first: it says how to read everything after it.
+  const entries = Object.entries(facts as Record<string, unknown>)
+    .sort(([a], [b]) => Number(b === "form") - Number(a === "form"));
+  const scalars: string[] = [];
+  // Each group's first `head` lines (a list heading, a table caption and columns) label its body.
+  const groups: FactGroup[] = [];
+  for (const [k, v] of entries) {
+    if (v == null || typeof v !== "object") {
+      const f = flattenFacts(v);
+      if (f) scalars.push(`${k}=${typeof v === "string" ? clip(f) : f}`);
+    } else if (isTable(v)) {
+      groups.push(formatTable(k, v));
+    } else if (Array.isArray(v)) {
+      if (!v.length) continue;
+      const more = v.length > FACT_ITEMS_SHOWN ? ` (+${v.length - FACT_ITEMS_SHOWN} more)` : "";
+      const shown = v.slice(0, FACT_ITEMS_SHOWN);
+      if (shown.every((x) => x == null || typeof x !== "object")) {
+        const values = shown.map((x) => flattenFacts(x, true)).filter(Boolean);
+        if (values.length) groups.push({ lines: [`${k}: ${values.join("; ")}${more}`], head: 0 });
+        else if (more) groups.push({ lines: [`${k}:${more}`], head: 0 });
+      } else {
+        const items = shown.map((x) => flattenFacts(x, true).trim()).filter(Boolean);
+        // Entries beyond the cap still get counted, even when every shown one was empty.
+        if (!items.length) {
+          if (more) groups.push({ lines: [`${k}:${more}`], head: 0 });
+          continue;
+        }
+        const lines = [`${k} (${v.length}):`, ...items.map((x) => `  - ${x}`)];
+        if (more) lines.push(`  (+${v.length - FACT_ITEMS_SHOWN} more)`);
+        groups.push({ lines, head: 1, counted: Boolean(more) });
+      }
+    } else {
+      const f = flattenFacts(v, true);
+      if (f) groups.push({ lines: [`${k}: ${f}`], head: 0 });
+    }
+  }
+
+  // The budget drops whole fields and lines, never part of one, and skips what does not fit
+  // rather than stopping, so a shorter field or line after it still gets in.
+  const out: string[] = [];
+  let used = 0;
+  let truncated = false;
+  const put = (line: string) => { out.push(line); used += line.length + 1; };
+
+  let facts1 = "";
+  for (const f of scalars) {
+    const next = facts1 ? `${facts1}, ${f}` : `**Facts:** ${f}`;
+    if (next.length + 1 > FACTS_MAX) { truncated = true; continue; }
+    facts1 = next;
+  }
+  if (facts1) put(facts1);
+
+  const OMITTED = "  - (omitted: too long for the facts budget)";
+
+  for (const g of groups) {
+    const heads = g.lines.slice(0, g.head);
+    const body = g.lines.slice(g.head);
+    const headLen = heads.reduce((n, l) => n + l.length + 1, 0);
+    if (used + headLen > FACTS_MAX) { truncated = true; continue; }
+    // Real entries first; markers only take what space is left, so they never crowd one out.
+    let room = FACTS_MAX - used - headLen;
+    const bodyLen = body.reduce((n, l) => n + l.length + 1, 0);
+    const rowsMore = (n: number) => `  (+${n} more rows)`;
+    // A table that cannot show every row keeps room for the line that counts the rest.
+    if (g.rows !== undefined && (bodyLen > room || g.rows > body.length)) room -= rowsMore(g.rows).length + 1;
+    let stop = false;
+    const keep = body.map((line) => {
+      if (stop || line.length + 1 > room) { stop = g.rows !== undefined; return false; }
+      room -= line.length + 1;
+      return true;
+    });
+    if (keep.some((k) => !k)) truncated = true;
+    // A heading never stands alone: without a data line that fits, the whole group goes.
+    // The count line closing a list is not data; nothing else in a body is a marker.
+    const isData = (line: string, i: number) => line.trim() !== "" && !(g.counted && i === body.length - 1);
+    if (g.head > 0 && !body.some((line, i) => keep[i] && isData(line, i))) {
+      if (body.length) truncated = true;
+      continue;
+    }
+    heads.forEach(put);
+    body.forEach((line, i) => {
+      if (keep[i]) put(line);
+      // A skipped list item leaves a marker, so the count in its heading still adds up.
+      else if (g.rows === undefined && line.startsWith("  - ") && room >= OMITTED.length + 1) { put(OMITTED); room -= OMITTED.length + 1; }
+    });
+    if (g.rows !== undefined) {
+      const shownRows = keep.filter(Boolean).length;
+      if (g.rows > shownRows) put(rowsMore(g.rows - shownRows));
+    }
+  }
+  if (truncated) out.push(`(facts truncated at ${FACTS_MAX} characters; the full filing is at the URL above)`);
+  return out;
+}
+
+/** A party to a filing: `Apple Inc. (company, issuer; sec_cik=…, stock_ticker=…)`. */
+function formatParty(p: any): string {
+  if (typeof p !== "object" || p == null) return flattenFacts(p, true);
+  const tags = [p.type, p.role].filter((x) => typeof x === "string" && x).join(", ");
+  const ids = flattenFacts(p.identifiers, true);
+  const paren = [tags, ids].filter(Boolean).join("; ");
+  return `${typeof p.name === "string" && p.name ? clip(p.name, LEAF_MAX) : "(unnamed)"}${paren ? ` (${paren})` : ""}`;
+}
+
+/** One SEC filing. Not a duplicate of a ranked result: records are a separate retrieval. */
+function formatRecord(r: any, idx: number, total: number): string {
+  const lines = [`## Filing ${idx}/${total}: ${r?.title || "(untitled)"}`];
+  if (r?.url) lines.push(r.url);
+  if (r?.time_published) lines.push(`**Filed:** ${r.time_published}`);
+  if (r?.source) lines.push(`**Source:** ${r.source}`);
+  const parties = Array.isArray(r?.entities)
+    ? [
+      ...r.entities.slice(0, FACT_ITEMS_SHOWN).map(formatParty).filter(Boolean),
+      ...(r.entities.length > FACT_ITEMS_SHOWN ? [`(+${r.entities.length - FACT_ITEMS_SHOWN} more)`] : []),
+    ].join("; ")
+    : flattenFacts(r?.entities, true);
+  if (parties) lines.push(`**Parties:** ${parties}`);
+  lines.push(...formatFacts(r?.facts));
+  if (typeof r?.highlight === "string" && r.highlight) lines.push(`\n### Highlight\n${r.highlight}`);
+  // Not clipped: the caller asked for it, sized it with max_tokens, and is billed for it.
+  if (typeof r?.full_content === "string" && r.full_content) lines.push(`\n### Content\n${r.full_content}`);
+  return lines.join("\n");
+}
+
 /** Handler — POSTs to Octen Business Search and reshapes the response for the LLM. */
 export async function handleBusinessSearch(rawArgs: Record<string, unknown>, ctx?: HandlerContext): Promise<CallToolResult> {
   const args = rawArgs as unknown as BusinessSearchArgs;
@@ -370,9 +625,10 @@ export async function handleBusinessSearch(rawArgs: Record<string, unknown>, ctx
 
   const results = data?.data?.results ?? [];
   const entities = data?.data?.entities ?? [];
+  const records: any[] = Array.isArray(data?.data?.records) ? data.data.records : [];
   const meta = data?.meta ?? {};
 
-  if (results.length === 0 && entities.length === 0) {
+  if (results.length === 0 && entities.length === 0 && records.length === 0) {
     return { content: [{ type: "text", text: `No business results for "${args.query}".` }] };
   }
 
@@ -380,6 +636,7 @@ export async function handleBusinessSearch(rawArgs: Record<string, unknown>, ctx
   // reading after them should already have the answer.
   const blocks = [
     ...entities.map((e: any, i: number) => formatEntity(e, i + 1, entities.length)),
+    ...records.map((r, i) => formatRecord(r, i + 1, records.length)),
     ...results.map((r: any, i: number) => formatResult(r, i + 1, results.length)),
   ];
   const text = [...blocks, formatMeta(meta, data?.request_id)].filter(Boolean).join("\n\n---\n\n");

@@ -73,6 +73,7 @@ const DOCUMENTED = {
       "entities.count": { minimum: 1, maximum: 20 },
       "entities.max_activities": { minimum: 1, maximum: 20 },
       "entities.max_news": { minimum: 1, maximum: 20 },
+      "records.count": { minimum: 1, maximum: 20 },
     },
   },
   // Not a search variant: the web filters nest under `web_search` instead of
@@ -246,6 +247,8 @@ test("enum values match the published API reference", () => {
     [newsSearchTool, "time_range", ["day", "week", "month", "year", "d", "w", "m", "y"]],
     [businessSearchTool, "time_basis", ["auto", "published", "crawled"]],
     [businessSearchTool, "time_range", ["day", "week", "month", "year", "d", "w", "m", "y"]],
+    // An array field: the enum sits on its items.
+    [businessSearchTool, "records.sources", ["edgar"]],
     // Nested, not shared: place_search declares these inside `web_search`.
     [placeSearchTool, "web_search.time_basis", ["auto", "published", "crawled"]],
     [placeSearchTool, "web_search.time_range", ["day", "week", "month", "year", "d", "w", "m", "y"]],
@@ -266,7 +269,7 @@ test("enum values match the published API reference", () => {
   for (const [tool, field, want] of enums) {
     const s = at(tool.inputSchema, field);
     assert.ok(s, `${tool.name} does not declare \`${field}\``);
-    assert.deepEqual([...s.enum].sort(), [...want].sort(),
+    assert.deepEqual([...(s.enum ?? s.items?.enum ?? [])].sort(), [...want].sort(),
       `${tool.name}.${field} enum drifted from the API reference`);
   }
 });

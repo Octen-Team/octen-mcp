@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] — 2026-12-04
+
+### Added
+
+- **`business_search` returns SEC filings.** The API already returned
+  `data.records` by default, and the tool dropped them; a response holding
+  only filings read as "No business results". Filings now render between the
+  entity cards and the ranked results, with their parties, facts, highlight
+  and full content. A new `records` parameter (`enable`, `count` 1–20,
+  `sources`) controls them.
+- Long filing `facts` are shortened so one filing cannot take over the
+  context: arrays show their first 10 items, tables their first 40 rows, text
+  values 300 characters, and each filing's facts stop at 4,000 characters.
+
 ## [0.9.1] — 2026-12-03
 
 ### Added

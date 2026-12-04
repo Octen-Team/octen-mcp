@@ -14,7 +14,7 @@ Core capabilities:
 - **`news_search`**: recent news, returned both as articles and as storylines — the coverage grouped into subjects, each with a summary and the span it covers.
 - **`pulse_search`**: the URL a query most likely means, in about 10ms — official docs, help centres, a site you could almost name. No freshness, no filters.
 - **`place_search`**: real-world places as structured cards — address, coordinates, phone, opening hours, rating — around a point you give it, or in an area the query names.
-- **`business_search`**: a company or person, returned as a structured card — profile, financials, key people, career history, recent announcements — alongside the sources behind it.
+- **`business_search`**: a company or person, returned as a structured card — profile, financials, key people, career history, recent announcements — alongside matching SEC filings and the sources behind it.
 - **`broad_search`**: decompose a query into multiple sub-queries, search them concurrently, and return results grouped per sub-query for broad coverage.
 - **`extract`**: turn one or more URLs into clean, LLM-ready content.
 - **`image_search`**: search the web for images by text query, by a reference image URL, or by base64 image data — exactly one of the three.
@@ -364,7 +364,7 @@ request; it is the one an engineer can look up.
 | `search` | Search the live web with domain, text, language (ISO 639-1), time, and content controls | a single focused web search |
 | `premier_search` | Web Search Premier: the same parameters and the same results as `search`, with deeper retrieval and more careful reranking. Slower, and billed at its own rate | the exact page behind a specific fact, niche or hard-to-find documents, a query `search` answered thinly |
 | `news_search` | Recent news as ranked articles plus `subjects` — the coverage grouped into storylines with summaries | current events and timely reporting |
-| `business_search` | Company and person cards (profile, financials, key people, career, recent activity) plus the ranked sources | due diligence, competitor and executive lookup |
+| `business_search` | Company and person cards (profile, financials, key people, career, recent activity), SEC filings (Form 4, 10-K, 10-Q, 8-K) and the ranked sources | due diligence, competitor and executive lookup, insider trades |
 | `place_search` | Place cards (address, coordinates, phone, hours, status, rating) around a point or in a named area; web pages about them are opt-in | "near me", local lookup, opening hours, contact details |
 | `pulse_search` | Predicted destinations — titles and URLs in ~10ms, or page content in `standard` mode. No filters, no freshness | reaching known docs, help pages, a site you could name |
 | `broad_search` | Decompose a query into up to `max_queries` sub-queries, search concurrently, return grouped results (same per-sub-query options as `search`, including the `language` filter) | research-style, multi-angle coverage |
@@ -561,11 +561,20 @@ default (on, 2 storylines, 5 supporting articles each).
 | `highlight` | object |  | `enable`, `max_tokens` |  |
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `entities` | object |  | `enable`, `count` 1–20, `max_activities` 1–20, `max_news` 1–20 |  |
+| `records` | object |  | `enable`, `count` 1–20, `sources` (`edgar`) |  |
 | `timeout` | integer |  | 1–60 |  |
 
-The domain, time and language filters narrow the ranked results only — never
-the entity cards. Omit `entities` to take the API's default (on, 2 entities,
+The domain, time and language filters never apply to the entity cards. Omit `entities` to take the API's default (on, 2 entities,
 5 activities and 5 news items each).
+
+`records` are SEC filings from EDGAR, each with its parties and a `facts`
+object (for example Form 4 transactions or a 10-Q financial table). The time
+range filters them by filing date; the domain and language filters do not
+apply. Omit `records` to take the API's default (on, 5 filings). Long `facts`
+are shortened in the tool output: arrays show their first 10 items, tables
+their first 40 rows, and each filing's facts stop at 4,000 characters. With
+`full_content` enabled, each filing's full text also counts toward
+`full_content` billing.
 
 #### `place_search`
 

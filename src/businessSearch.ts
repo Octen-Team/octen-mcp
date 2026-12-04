@@ -419,6 +419,8 @@ function formatTable(key: string, t: any): { lines: string[]; head: number } {
   return { lines: out, head };
 }
 
+type FactGroup = { lines: string[]; head: number };
+
 function formatFacts(facts: unknown): string[] {
   // An array is rendered like an array field, so it goes through the same budget.
   if (Array.isArray(facts)) return formatFacts({ facts });
@@ -430,65 +432,70 @@ function formatFacts(facts: unknown): string[] {
   const entries = Object.entries(facts as Record<string, unknown>)
     .sort(([a], [b]) => Number(b === "form") - Number(a === "form"));
   const scalars: string[] = [];
-  const rest: (string | { lines: string[]; head: number })[] = [];
+  // Each group's first `head` lines (a list heading, a table caption and columns) label its body.
+  const groups: FactGroup[] = [];
   for (const [k, v] of entries) {
     if (v == null || typeof v !== "object") {
       const f = flattenFacts(v);
       if (f) scalars.push(`${k}=${typeof v === "string" ? clip(f) : f}`);
     } else if (isTable(v)) {
-      rest.push(formatTable(k, v));
+      groups.push(formatTable(k, v));
     } else if (Array.isArray(v)) {
       if (!v.length) continue;
       const more = v.length > FACT_ITEMS_SHOWN ? ` (+${v.length - FACT_ITEMS_SHOWN} more)` : "";
       const shown = v.slice(0, FACT_ITEMS_SHOWN);
       if (shown.every((x) => x == null || typeof x !== "object")) {
-        rest.push(`${k}: ${shown.map((x) => flattenFacts(x, true)).filter(Boolean).join("; ")}${more}`);
+        groups.push({ lines: [`${k}: ${shown.map((x) => flattenFacts(x, true)).filter(Boolean).join("; ")}${more}`], head: 0 });
       } else {
-        rest.push(`${k} (${v.length}):`, ...shown.map((x) => `  - ${flattenFacts(x, true)}`));
-        if (more) rest.push(`  (+${v.length - FACT_ITEMS_SHOWN} more)`);
+        const lines = [`${k} (${v.length}):`, ...shown.map((x) => `  - ${flattenFacts(x, true)}`)];
+        if (more) lines.push(`  (+${v.length - FACT_ITEMS_SHOWN} more)`);
+        groups.push({ lines, head: 1 });
       }
     } else {
       const f = flattenFacts(v, true);
-      if (f) rest.push(`${k}: ${f}`);
+      if (f) groups.push({ lines: [`${k}: ${f}`], head: 0 });
     }
   }
-  // The budget drops whole fields and lines, never part of one.
+
+  // The budget drops whole fields and lines, never part of one, and skips what does not fit
+  // rather than stopping, so a shorter field or line after it still gets in.
   const out: string[] = [];
   let used = 0;
   let truncated = false;
-  let head = "";
+  const fits = (line: string) => used + line.length + 1 <= FACTS_MAX;
+  const put = (line: string) => { out.push(line); used += line.length + 1; };
+
+  let facts1 = "";
   for (const f of scalars) {
-    const next = head ? `${head}, ${f}` : `**Facts:** ${f}`;
-    if (next.length > FACTS_MAX) { truncated = true; break; }
-    head = next;
+    const next = facts1 ? `${facts1}, ${f}` : `**Facts:** ${f}`;
+    if (next.length + 1 > FACTS_MAX) { truncated = true; continue; }
+    facts1 = next;
   }
-  if (head) { out.push(head); used = head.length; }
+  if (facts1) put(facts1);
+
   const OMITTED = "  - (omitted: too long for the facts budget)";
-  for (const item of rest) {
-    if (typeof item !== "string") {
-      // A table goes in only with its caption, columns and at least one row.
-      const need = item.lines.slice(0, item.head + 1).join("\n").length + 1;
-      if (used + need > FACTS_MAX) { truncated = true; continue; }
-      for (const line of item.lines) {
-        if (used + line.length + 1 > FACTS_MAX) { truncated = true; break; }
-        out.push(line);
-        used += line.length + 1;
-      }
+  for (const g of groups) {
+    const mark = out.length;
+    const usedBefore = used;
+    const heads = g.lines.slice(0, g.head);
+    const body = g.lines.slice(g.head);
+    if (!heads.every((l) => fits(l) && (put(l), true))) {
+      out.length = mark; used = usedBefore; truncated = true;
       continue;
     }
-    const line = item;
-    // Skip a line that does not fit and keep going: a shorter one after it may still fit.
-    // A skipped list item leaves a marker, so the count in its heading still adds up.
-    if (used + line.length + 1 > FACTS_MAX) {
+    let placed = 0;
+    for (const line of body) {
+      if (fits(line)) {
+        put(line);
+        if (!line.startsWith("  (+")) placed++;
+        continue;
+      }
       truncated = true;
-      if (line.startsWith("  - ") && used + OMITTED.length + 1 <= FACTS_MAX) {
-        out.push(OMITTED);
-        used += OMITTED.length + 1;
-      }
-      continue;
+      // A skipped list item leaves a marker, so the count in its heading still adds up.
+      if (line.startsWith("  - ") && fits(OMITTED)) put(OMITTED);
     }
-    out.push(line);
-    used += line.length + 1;
+    // A heading never stands alone: without a single body line, the whole group goes.
+    if (body.length && !placed) { out.length = mark; used = usedBefore; truncated = true; }
   }
   if (truncated) out.push(`(facts truncated at ${FACTS_MAX} characters; the full filing is at the URL above)`);
   return out;

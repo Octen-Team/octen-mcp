@@ -372,3 +372,45 @@ test("business_search: a table row never appears without its caption and columns
   }
   assert.ok(shown > 0 && skipped > 0, `the sweep must cover both outcomes: shown=${shown} skipped=${skipped}`);
 });
+
+// ---- budget follow-ups on 7b5841c: groups stay with their headings ---------
+
+/** Scalar facts totalling about `pad` characters, split under the 300-character text clip. */
+function filler(pad) {
+  const f = { form: "4" };
+  for (let i = 0, left = pad; left > 0; i++, left -= 290) f[`k${i}`] = "z".repeat(Math.min(left, 290));
+  return f;
+}
+
+test("business_search: a list item never appears without its heading", async () => {
+  let shown = 0, skipped = 0;
+  for (let pad = 3700; pad <= 4000; pad++) {
+    const text = await render({ records: [{ title: "l", facts: { ...filler(pad), transactions: [{ shares: 1 }] } }] });
+    if (/^ {2}- shares=1$/m.test(text)) {
+      assert.match(text, /^transactions \(1\):\n {2}- shares=1$/m, `pad=${pad}`);
+      shown++;
+    } else skipped++;
+  }
+  assert.ok(shown > 0 && skipped > 0, `shown=${shown} skipped=${skipped}`);
+});
+
+test("business_search: a table row too long for the budget does not drop the shorter rows after it", async () => {
+  let hit = false;
+  for (let pad = 2000; pad <= 3900 && !hit; pad += 2) {
+    const long = ["Long", ...Array.from({ length: 12 }, () => "9".repeat(70))];
+    const facts = { ...filler(pad), table: { caption: "T", rows: [["A", "1"], long, ["B", "2"]] } };
+    const text = await render({ records: [{ title: "t", facts }] });
+    hit = /^ {2}A \| 1$/m.test(text) && /^ {2}B \| 2$/m.test(text) && !/^ {2}Long \|/m.test(text);
+  }
+  assert.ok(hit, "some budget fits A and B but not the long row between them");
+});
+
+test("business_search: a scalar too long for the budget does not drop the short ones after it", async () => {
+  let hit = false;
+  for (let pad = 3300; pad <= 3900 && !hit; pad++) {
+    const facts = { ...filler(pad), desc: "d".repeat(290), shares: 374541 };
+    const text = await render({ records: [{ title: "s", facts }] });
+    hit = /shares=374541/.test(text) && !/desc=/.test(text);
+  }
+  assert.ok(hit, "some budget skips the description but keeps the number after it");
+});

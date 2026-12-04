@@ -379,7 +379,9 @@ function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {
 // Clipped per cell, never per line, so no column silently disappears; pipes and
 // line breaks inside a cell are escaped so they cannot read as structure.
 function cell(x: unknown): string {
-  return clip(flattenFacts(x).replace(/\s+/g, " ").trim().replace(/[\\|]/g, "\\$&"), CELL_MAX);
+  const one = (t: string) => t.replace(/\s+/g, " ").trim();
+  const text = typeof x === "string" ? clip(one(x), CELL_MAX) : one(flattenFacts(x, true));
+  return text.replace(/[\\|]/g, "\\$&");
 }
 
 /** The label column plus at most TABLE_COLS_SHOWN value columns, the same cut for header and rows. */
@@ -399,7 +401,7 @@ function formatTable(key: string, t: any): string[] {
     ...Object.entries(t)
       .filter(([k, v]) => !["rows", "header", "caption", "units", "piece", "pieces"].includes(k)
         && (v == null || typeof v !== "object"))
-      .map(([k, v]) => (flattenFacts(v) ? `${k}=${clip(flattenFacts(v))}` : "")),
+      .map(([k, v]) => (flattenFacts(v) ? `${k}=${typeof v === "string" ? clip(v) : flattenFacts(v)}` : "")),
   ].filter(Boolean);
   // The caption is clipped on its own so the units and scale after it survive.
   const caption = typeof t.caption === "string" ? clip(t.caption, CAPTION_MAX) : "";
@@ -414,8 +416,8 @@ function formatTable(key: string, t: any): string[] {
 
 function formatFacts(facts: unknown): string[] {
   if (facts == null || typeof facts !== "object" || Array.isArray(facts)) {
-    const f = flattenFacts(facts);
-    return f ? [`**Facts:** ${clip(f)}`] : [];
+    const f = typeof facts === "string" ? clip(facts) : flattenFacts(facts, true);
+    return f ? [`**Facts:** ${f}`] : [];
   }
   // `form` first: it says how to read everything after it.
   const entries = Object.entries(facts as Record<string, unknown>)

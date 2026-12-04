@@ -300,3 +300,14 @@ test("business_search: a long nested array keeps its omission count", async () =
   });
   assert.match(text, /FOOTNOTE-ID-009; \(\+5 more\), shares=1/);
 });
+
+test("business_search: array-shaped facts and composite cells never cut a number", async () => {
+  const text = await render({
+    records: [
+      { title: "arr", facts: ["S".repeat(290), 987654321987] },
+      { title: "cell", facts: { table: { rows: [["Revenue", ["L".repeat(74), 123456789012]]] } } },
+    ],
+  });
+  assert.ok(text.includes("987654321987"), "array facts");
+  assert.ok(text.includes("123456789012"), "composite cell");
+});

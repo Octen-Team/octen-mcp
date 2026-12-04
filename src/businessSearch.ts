@@ -56,7 +56,8 @@ keywords: company, business, SEC filing, 10-K, 10-Q, 8-K, Form 4, insider tradin
         type: "object",
         description:
           "The company and person cards. On by default — omit to use the " +
-          "server default, or disable for a plain ranked list. The domain, " +
+          "server default, or disable to leave them out (filings are set " +
+          "separately in `records`). The domain, " +
           "time and language filters apply to the ranked results only, never " +
           "to the cards.",
         properties: {
@@ -339,6 +340,28 @@ const FACT_ITEMS_SHOWN = 10;
 const TABLE_ROWS_SHOWN = 40;
 const FACT_TEXT_MAX = 300;
 const FACTS_MAX = 4000;
+const CAPTION_MAX = 200;
+const CELL_MAX = 80;
+
+/** `flatten` with every array, however deep, capped at FACT_ITEMS_SHOWN and counted. */
+function flattenFacts(v: unknown): string {
+  if (v == null) return "";
+  if (Array.isArray(v)) {
+    const shown = v.slice(0, FACT_ITEMS_SHOWN).map(flattenFacts).filter(Boolean);
+    if (v.length > FACT_ITEMS_SHOWN) shown.push(`(+${v.length - FACT_ITEMS_SHOWN} more)`);
+    return shown.join("; ");
+  }
+  if (typeof v === "object") {
+    return Object.entries(v as Record<string, unknown>)
+      .map(([k, val]) => {
+        const f = flattenFacts(val);
+        return f ? `${k}=${f}` : "";
+      })
+      .filter(Boolean)
+      .join(", ");
+  }
+  return String(v);
+}
 
 function clip(s: string, max = FACT_TEXT_MAX): string {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
@@ -348,27 +371,34 @@ function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {
   return typeof v === "object" && v != null && !Array.isArray(v) && Array.isArray((v as any).rows);
 }
 
+// Clipped per cell, never per line, so no column silently disappears; pipes and
+// line breaks inside a cell are escaped so they cannot read as structure.
+function cell(x: unknown): string {
+  return clip(flattenFacts(x).replace(/\s+/g, " ").trim().replace(/\|/g, "\\|"), CELL_MAX);
+}
+
 function cells(row: unknown): string {
-  if (!Array.isArray(row)) return clip(flatten(row));
-  const c = row.map((x) => flatten(x).trim());
+  if (!Array.isArray(row)) return cell(row);
+  const c = row.map(cell);
   while (c.length && !c[c.length - 1]) c.pop();
-  return clip(c.join(" | "));
+  return c.join(" | ");
 }
 
 function formatTable(key: string, t: any): string[] {
   const meta = [
-    typeof t.units === "string" && t.units ? t.units : "",
+    typeof t.units === "string" && t.units ? clip(t.units) : "",
     typeof t.pieces === "number" && t.pieces > 1 ? `piece ${t.piece ?? "?"} of ${t.pieces}` : "",
     ...Object.entries(t)
       .filter(([k, v]) => !["rows", "header", "caption", "units", "piece", "pieces"].includes(k)
         && (v == null || typeof v !== "object"))
-      .map(([k, v]) => (flatten(v) ? `${k}=${flatten(v)}` : "")),
+      .map(([k, v]) => (flattenFacts(v) ? `${k}=${clip(flattenFacts(v))}` : "")),
   ].filter(Boolean);
-  const caption = typeof t.caption === "string" ? t.caption : "";
-  const out = [clip(`${key}: ${caption}${meta.length ? `${caption ? " " : ""}(${meta.join("; ")})` : ""}`)];
-  if (Array.isArray(t.header) && t.header.some((h: unknown) => flatten(h).trim())) {
-    const h = t.header.map((x: unknown) => flatten(x).trim());
-    out.push(`  columns: ${clip(h[0] ? h.join(" | ") : h.slice(1).join(" | "))}`);
+  // The caption is clipped on its own so the units and scale after it survive.
+  const caption = typeof t.caption === "string" ? clip(t.caption, CAPTION_MAX) : "";
+  const out = [`${key}: ${caption}${meta.length ? `${caption ? " " : ""}(${meta.join("; ")})` : ""}`];
+  if (Array.isArray(t.header) && t.header.some((h: unknown) => flattenFacts(h).trim())) {
+    const h = t.header.map(cell);
+    out.push(`  columns: ${h[0] ? h.join(" | ") : h.slice(1).join(" | ")}`);
   }
   out.push(...t.rows.slice(0, TABLE_ROWS_SHOWN).map((r: unknown) => `  ${cells(r)}`));
   if (t.rows.length > TABLE_ROWS_SHOWN) out.push(`  (+${t.rows.length - TABLE_ROWS_SHOWN} more rows)`);
@@ -377,7 +407,7 @@ function formatTable(key: string, t: any): string[] {
 
 function formatFacts(facts: unknown): string[] {
   if (facts == null || typeof facts !== "object" || Array.isArray(facts)) {
-    const f = flatten(facts);
+    const f = flattenFacts(facts);
     return f ? [`**Facts:** ${clip(f)}`] : [];
   }
   // `form` first: it says how to read everything after it.
@@ -387,7 +417,7 @@ function formatFacts(facts: unknown): string[] {
   const rest: string[] = [];
   for (const [k, v] of entries) {
     if (v == null || typeof v !== "object") {
-      const f = flatten(v);
+      const f = flattenFacts(v);
       if (f) scalars.push(`${k}=${clip(f)}`);
     } else if (isTable(v)) {
       rest.push(...formatTable(k, v));
@@ -398,11 +428,11 @@ function formatFacts(facts: unknown): string[] {
       if (shown.every((x) => x == null || typeof x !== "object")) {
         rest.push(`${k}: ${clip(shown.map(flatten).filter(Boolean).join("; "))}${more}`);
       } else {
-        rest.push(`${k} (${v.length}):`, ...shown.map((x) => `  - ${clip(flatten(x))}`));
+        rest.push(`${k} (${v.length}):`, ...shown.map((x) => `  - ${clip(flattenFacts(x))}`));
         if (more) rest.push(`  (+${v.length - FACT_ITEMS_SHOWN} more)`);
       }
     } else {
-      const f = flatten(v);
+      const f = flattenFacts(v);
       if (f) rest.push(`${k}: ${clip(f)}`);
     }
   }

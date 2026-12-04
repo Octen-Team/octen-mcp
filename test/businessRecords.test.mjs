@@ -188,3 +188,40 @@ test("business_search: a non-array `records` does not throw", async () => {
   assert.match(text, /## Result 1\/1/);
   assert.ok(!text.includes("## Filing"));
 });
+
+// ---- review findings on b71f15e ---------------------------------------------
+
+test("business_search: the entities option no longer promises a plain list on its own either", () => {
+  const d = businessSearchTool.inputSchema.properties.entities.description;
+  assert.ok(!/disable for a plain ranked list/.test(d), d);
+  assert.match(d, /records/);
+});
+
+test("business_search: a long caption or wide header keeps every unit and column label", async () => {
+  const header = ["", ...Array.from({ length: 8 }, (_, i) => `Three Months Ended Period Number ${i + 1}, 2026`)];
+  const text = await render({
+    records: [{
+      title: "wide",
+      facts: { table: { caption: "C".repeat(400), units: "(dollars in millions)", currency: "USD", scale: "millions", header, rows: [["Revenue", ...header.slice(1).map((_, i) => `${i}00`)]] } },
+    }],
+  });
+  assert.match(text, /^table: C+… \(\(dollars in millions\); currency=USD; scale=millions\)$/m, "units survive a long caption");
+  assert.match(text, /Period Number 8, 2026$/m, "the last column label survives a wide header");
+  assert.match(text, /^ {2}Revenue \| 000 \| 100 \| 200 \| 300 \| 400 \| 500 \| 600 \| 700$/m);
+});
+
+test("business_search: pipes and line breaks inside a cell do not read as structure", async () => {
+  const text = await render({
+    records: [{ title: "cells", facts: { table: { header: ["", "A|B"], rows: [["Net\nsales", "1|2"]] } } }],
+  });
+  assert.match(text, /^ {2}columns: A\\\|B$/m);
+  assert.match(text, /^ {2}Net sales \| 1\\\|2$/m);
+});
+
+test("business_search: nested arrays inside facts are capped with a count too", async () => {
+  const text = await render({
+    records: [{ title: "nested", facts: { transactions: [{ footnotes: Array.from({ length: 15 }, (_, i) => `F${i}`) }] } }],
+  });
+  assert.match(text, /footnotes=F0; F1; F2; F3; F4; F5; F6; F7; F8; F9; \(\+5 more\)/);
+  assert.ok(!text.includes("F10"));
+});

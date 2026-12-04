@@ -311,3 +311,10 @@ test("business_search: array-shaped facts and composite cells never cut a number
   assert.ok(text.includes("987654321987"), "array facts");
   assert.ok(text.includes("123456789012"), "composite cell");
 });
+
+test("business_search: array-shaped facts go through the same 4,000-character budget", async () => {
+  const item = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`f${i}`, "t".repeat(100)]));
+  const text = await render({ records: [{ title: "arr", facts: Array.from({ length: 10 }, () => item) }] });
+  assert.match(text, /\(facts truncated at 4000 characters; the full filing is at the URL above\)/);
+  assert.ok(text.length < 4300, `rendered ${text.length} characters`);
+});

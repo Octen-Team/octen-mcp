@@ -415,8 +415,10 @@ function formatTable(key: string, t: any): string[] {
 }
 
 function formatFacts(facts: unknown): string[] {
-  if (facts == null || typeof facts !== "object" || Array.isArray(facts)) {
-    const f = typeof facts === "string" ? clip(facts) : flattenFacts(facts, true);
+  // An array is rendered like an array field, so it goes through the same budget.
+  if (Array.isArray(facts)) return formatFacts({ facts });
+  if (facts == null || typeof facts !== "object") {
+    const f = typeof facts === "string" ? clip(facts) : flattenFacts(facts);
     return f ? [`**Facts:** ${f}`] : [];
   }
   // `form` first: it says how to read everything after it.

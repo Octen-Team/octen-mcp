@@ -344,38 +344,33 @@ const CELL_MAX = 80;
 const TABLE_COLS_SHOWN = 12;
 const LEAF_MAX = 120;
 
-/** `flatten` with every array, however deep, capped at FACT_ITEMS_SHOWN and counted. */
-function flattenFacts(v: unknown): string {
+/**
+ * `flatten` for facts: arrays at any depth keep FACT_ITEMS_SHOWN items and a count,
+ * nested text is clipped at LEAF_MAX, and numbers are never clipped.
+ */
+function flattenFacts(v: unknown, nested = false): string {
   if (v == null) return "";
   if (Array.isArray(v)) {
-    const shown = v.slice(0, FACT_ITEMS_SHOWN).map(flattenFacts).filter(Boolean);
+    const shown = v.slice(0, FACT_ITEMS_SHOWN).map((x) => flattenFacts(x, nested)).filter(Boolean);
     if (v.length > FACT_ITEMS_SHOWN) shown.push(`(+${v.length - FACT_ITEMS_SHOWN} more)`);
     return shown.join("; ");
   }
   if (typeof v === "object") {
     return Object.entries(v as Record<string, unknown>)
       .map(([k, val]) => {
-        // Each field is bounded on its own so a long one cannot hide the short fields after it.
-        const f = typeof val === "string" ? clip(val, LEAF_MAX) : clipFields(flattenFacts(val), LEAF_MAX);
+        const f = flattenFacts(val, true);
         return f ? `${k}=${f}` : "";
       })
       .filter(Boolean)
       .join(", ");
   }
-  return String(v);
+  return typeof v === "string" && nested ? clip(v, LEAF_MAX) : String(v);
 }
 
 function clip(s: string, max = FACT_TEXT_MAX): string {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
 }
 
-/** Clip at a field or item boundary (`, ` or `; `), so no value (a number above all) is cut short. */
-function clipFields(s: string, max = FACT_TEXT_MAX): string {
-  if (s.length <= max) return s;
-  const cut = s.slice(0, max - 2);
-  const at = Math.max(cut.lastIndexOf(", "), cut.lastIndexOf("; "));
-  return at > 0 ? `${cut.slice(0, at + 2)}…` : `${cut}…`;
-}
 
 function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {
   return typeof v === "object" && v != null && !Array.isArray(v) && Array.isArray((v as any).rows);
@@ -430,7 +425,7 @@ function formatFacts(facts: unknown): string[] {
   for (const [k, v] of entries) {
     if (v == null || typeof v !== "object") {
       const f = flattenFacts(v);
-      if (f) scalars.push(`${k}=${clip(f)}`);
+      if (f) scalars.push(`${k}=${typeof v === "string" ? clip(f) : f}`);
     } else if (isTable(v)) {
       rest.push(...formatTable(k, v));
     } else if (Array.isArray(v)) {
@@ -438,14 +433,14 @@ function formatFacts(facts: unknown): string[] {
       const more = v.length > FACT_ITEMS_SHOWN ? ` (+${v.length - FACT_ITEMS_SHOWN} more)` : "";
       const shown = v.slice(0, FACT_ITEMS_SHOWN);
       if (shown.every((x) => x == null || typeof x !== "object")) {
-        rest.push(`${k}: ${clip(shown.map(flatten).filter(Boolean).join("; "))}${more}`);
+        rest.push(`${k}: ${shown.map((x) => flattenFacts(x, true)).filter(Boolean).join("; ")}${more}`);
       } else {
-        rest.push(`${k} (${v.length}):`, ...shown.map((x) => `  - ${clipFields(flattenFacts(x))}`));
+        rest.push(`${k} (${v.length}):`, ...shown.map((x) => `  - ${flattenFacts(x, true)}`));
         if (more) rest.push(`  (+${v.length - FACT_ITEMS_SHOWN} more)`);
       }
     } else {
-      const f = flattenFacts(v);
-      if (f) rest.push(`${k}: ${clipFields(f)}`);
+      const f = flattenFacts(v, true);
+      if (f) rest.push(`${k}: ${f}`);
     }
   }
   // The budget drops whole fields and lines, never part of one.

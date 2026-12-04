@@ -284,3 +284,19 @@ test("business_search: a long note inside an array does not hide the trade figur
   });
   for (const v of ["shares=374541", "price=330.32", "shares=199038", "price=331.44"]) assert.ok(text.includes(v), v);
 });
+
+// ---- re-review findings on 771b5bc: numbers are never clipped ---------------
+
+test("business_search: a long description in a nested object does not hide the amounts after it", async () => {
+  const text = await render({
+    records: [{ title: "nested", facts: { transactions: [{ details: { security: "S".repeat(400), shares: 374541, price: 330.32 } }] } }],
+  });
+  assert.match(text, /details=security=S{119}…, shares=374541, price=330\.32/);
+});
+
+test("business_search: a long nested array keeps its omission count", async () => {
+  const text = await render({
+    records: [{ title: "ids", facts: { transactions: [{ footnotes: Array.from({ length: 15 }, (_, i) => `FOOTNOTE-ID-${String(i).padStart(3, "0")}`), shares: 1 }] } }],
+  });
+  assert.match(text, /FOOTNOTE-ID-009; \(\+5 more\), shares=1/);
+});

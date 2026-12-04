@@ -50,10 +50,16 @@ try {
   });
   const qb = filings(q.text);
   check("10-Q: a table renders as columns and rows", !q.isError && qb.some((b) => /^table: /m.test(b) && /^ {2}columns: /m.test(b) && /^ {2}Total net sales \| /m.test(b)), q.text);
-  // The facts part alone: everything after the title, URL and metadata lines, the truncation note allowed on top.
+  // The facts part alone: everything after the leading title, URL and metadata lines, minus a trailing truncation note.
   const META = /^(## Filing |https?:\/\/|\*\*(Filed|Source|Parties):\*\* )/;
   const NOTE = "\n(facts truncated at 4000 characters; the full filing is at the URL above)";
-  const factsLen = (b) => b.split("\n").filter((l) => !META.test(l)).join("\n").replace(NOTE, "").length;
+  const factsLen = (b) => {
+    const lines = b.split("\n");
+    let i = 0;
+    while (i < lines.length && META.test(lines[i])) i++;
+    const facts = lines.slice(i).join("\n");
+    return (facts.endsWith(NOTE.slice(1)) ? facts.slice(0, -NOTE.length) : facts).length;
+  };
   check("10-Q: every filing's facts stay within the 4,000-character budget", qb.length > 0 && qb.every((b) => factsLen(b) <= 4000),
     qb.map((b) => `${b.split("\n")[0]} facts=${factsLen(b)}`).join("\n"));
 

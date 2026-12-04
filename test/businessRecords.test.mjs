@@ -516,3 +516,13 @@ test("business_search: a cut table row starting with '- ' is counted, not marked
   }
   assert.ok(hit, "the sweep must reach a cut table");
 });
+
+// ---- targeted review on 0cd3eec ----------------------------------------------
+
+test("business_search: long row labels that differ only at the end stay distinguishable", async () => {
+  const stem = "Net income (loss) from continuing operations before income taxes and equity method investments attributable to";
+  const rows = [[`${stem} Apple Inc. shareholders`, "1"], [`${stem} noncontrolling interests`, "2"]];
+  const text = await render({ records: [{ title: "l", facts: { table: { caption: "L", rows } } }] });
+  assert.match(text, /^ {2}Net income .*….*Apple Inc\. shareholders \| 1$/m);
+  assert.match(text, /^ {2}Net income .*….*noncontrolling interests \| 2$/m);
+});

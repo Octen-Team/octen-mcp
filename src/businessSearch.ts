@@ -383,7 +383,7 @@ function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {
 // line breaks inside a cell are escaped so they cannot read as structure.
 function cell(x: unknown, keepEnd = false): string {
   const one = (t: string) => t.replace(/\s+/g, " ").trim();
-  // Column headers often differ only in their trailing date, so they lose their middle instead.
+  // Headers and row labels often differ only at the end (a date, an attribution), so they lose their middle.
   const short = (t: string) => t.length <= CELL_MAX || !keepEnd ? clip(t, CELL_MAX)
     : `${t.slice(0, CELL_MAX / 2)}…${t.slice(t.length - (CELL_MAX / 2 - 1))}`;
   const text = typeof x === "string" ? short(one(x)) : one(flattenFacts(x, true));
@@ -393,7 +393,7 @@ function cell(x: unknown, keepEnd = false): string {
 /** The label column plus at most TABLE_COLS_SHOWN value columns, the same cut for header and rows. */
 function cells(row: unknown, isHeader = false): string {
   if (!Array.isArray(row)) return cell(row, isHeader);
-  const c = row.slice(0, TABLE_COLS_SHOWN + 1).map((x) => cell(x, isHeader));
+  const c = row.slice(0, TABLE_COLS_SHOWN + 1).map((x, i) => cell(x, isHeader || i === 0));
   while (c.length && !c[c.length - 1]) c.pop();
   if (isHeader && c.length && !c[0]) c.shift();
   const extra = row.length - 1 - TABLE_COLS_SHOWN;

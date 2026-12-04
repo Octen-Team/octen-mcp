@@ -414,3 +414,23 @@ test("business_search: a scalar too long for the budget does not drop the short 
   }
   assert.ok(hit, "some budget skips the description but keeps the number after it");
 });
+
+// ---- full-branch review on 8ca11be -------------------------------------------
+
+test("business_search: an omission marker never crowds out an entry that fits", async () => {
+  const long = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`n${i}`, "q".repeat(110)]));
+  for (let pad = 3700; pad <= 4000; pad++) {
+    const alone = await render({ records: [{ title: "m", facts: { ...filler(pad), transactions: [{ shares: 1 }] } }] });
+    const after = await render({ records: [{ title: "m", facts: { ...filler(pad), transactions: [long, { shares: 1 }] } }] });
+    // If the short entry fits on its own, a skipped long one before it must not push it out.
+    if (/^ {2}- shares=1$/m.test(alone)) assert.match(after, /^ {2}- shares=1$/m, `pad=${pad}`);
+  }
+});
+
+test("business_search: a table with no data rows is not shown", async () => {
+  const text = await render({
+    records: [{ title: "e", facts: { empty: { caption: "Empty", header: ["", "A"], rows: [] }, blank: { caption: "Blank", rows: [["", ""]] } } }],
+  });
+  assert.ok(!/^empty: /m.test(text), text);
+  assert.ok(!/^blank: /m.test(text), text);
+});

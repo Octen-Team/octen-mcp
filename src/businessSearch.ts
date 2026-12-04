@@ -462,7 +462,6 @@ function formatFacts(facts: unknown): string[] {
   const out: string[] = [];
   let used = 0;
   let truncated = false;
-  const fits = (line: string) => used + line.length + 1 <= FACTS_MAX;
   const put = (line: string) => { out.push(line); used += line.length + 1; };
 
   let facts1 = "";
@@ -474,28 +473,31 @@ function formatFacts(facts: unknown): string[] {
   if (facts1) put(facts1);
 
   const OMITTED = "  - (omitted: too long for the facts budget)";
+  const isData = (line: string) => line.trim() !== "" && !line.startsWith("  (+");
   for (const g of groups) {
-    const mark = out.length;
-    const usedBefore = used;
     const heads = g.lines.slice(0, g.head);
     const body = g.lines.slice(g.head);
-    if (!heads.every((l) => fits(l) && (put(l), true))) {
-      out.length = mark; used = usedBefore; truncated = true;
+    const headLen = heads.reduce((n, l) => n + l.length + 1, 0);
+    if (used + headLen > FACTS_MAX) { truncated = true; continue; }
+    // Real entries first; markers only take what space is left, so they never crowd one out.
+    let room = FACTS_MAX - used - headLen;
+    const keep = body.map((line) => {
+      if (line.length + 1 > room) return false;
+      room -= line.length + 1;
+      return true;
+    });
+    if (keep.some((k) => !k)) truncated = true;
+    // A heading never stands alone: without a data line that fits, the whole group goes.
+    if (g.head > 0 && !body.some((line, i) => keep[i] && isData(line))) {
+      if (body.length) truncated = true;
       continue;
     }
-    let placed = 0;
-    for (const line of body) {
-      if (fits(line)) {
-        put(line);
-        if (!line.startsWith("  (+")) placed++;
-        continue;
-      }
-      truncated = true;
+    heads.forEach(put);
+    body.forEach((line, i) => {
+      if (keep[i]) put(line);
       // A skipped list item leaves a marker, so the count in its heading still adds up.
-      if (line.startsWith("  - ") && fits(OMITTED)) put(OMITTED);
-    }
-    // A heading never stands alone: without a single body line, the whole group goes.
-    if (body.length && !placed) { out.length = mark; used = usedBefore; truncated = true; }
+      else if (line.startsWith("  - ") && room >= OMITTED.length + 1) { put(OMITTED); room -= OMITTED.length + 1; }
+    });
   }
   if (truncated) out.push(`(facts truncated at ${FACTS_MAX} characters; the full filing is at the URL above)`);
   return out;

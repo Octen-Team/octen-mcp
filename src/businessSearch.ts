@@ -364,7 +364,10 @@ function flattenFacts(v: unknown, nested = false): string {
       .filter(Boolean)
       .join(", ");
   }
-  return typeof v === "string" && nested ? clip(v, LEAF_MAX) : String(v);
+  if (typeof v !== "string") return String(v);
+  // Line breaks inside a value would break the line structure the output relies on.
+  const t = v.replace(/\s+/g, " ").trim();
+  return nested ? clip(t, LEAF_MAX) : t;
 }
 
 function clip(s: string, max = FACT_TEXT_MAX): string {
@@ -414,7 +417,7 @@ function formatTable(key: string, t: any): { lines: string[]; head: number } {
     out.push(`  columns: ${cells(t.header, true)}`);
   }
   const head = out.length;
-  out.push(...t.rows.slice(0, TABLE_ROWS_SHOWN).map((r: unknown) => `  ${cells(r)}`));
+  out.push(...t.rows.slice(0, TABLE_ROWS_SHOWN).map((r: unknown) => `  ${cells(r)}`).filter((l: string) => l.trim()));
   if (t.rows.length > TABLE_ROWS_SHOWN) out.push(`  (+${t.rows.length - TABLE_ROWS_SHOWN} more rows)`);
   return { lines: out, head };
 }
@@ -425,7 +428,7 @@ function formatFacts(facts: unknown): string[] {
   // An array is rendered like an array field, so it goes through the same budget.
   if (Array.isArray(facts)) return formatFacts({ facts });
   if (facts == null || typeof facts !== "object") {
-    const f = typeof facts === "string" ? clip(facts) : flattenFacts(facts);
+    const f = typeof facts === "string" ? clip(flattenFacts(facts)) : flattenFacts(facts);
     return f ? [`**Facts:** ${f}`] : [];
   }
   // `form` first: it says how to read everything after it.
@@ -445,7 +448,8 @@ function formatFacts(facts: unknown): string[] {
       const more = v.length > FACT_ITEMS_SHOWN ? ` (+${v.length - FACT_ITEMS_SHOWN} more)` : "";
       const shown = v.slice(0, FACT_ITEMS_SHOWN);
       if (shown.every((x) => x == null || typeof x !== "object")) {
-        groups.push({ lines: [`${k}: ${shown.map((x) => flattenFacts(x, true)).filter(Boolean).join("; ")}${more}`], head: 0 });
+        const values = shown.map((x) => flattenFacts(x, true)).filter(Boolean);
+        if (values.length) groups.push({ lines: [`${k}: ${values.join("; ")}${more}`], head: 0 });
       } else {
         const items = shown.map((x) => flattenFacts(x, true).trim()).filter(Boolean);
         if (!items.length) continue;

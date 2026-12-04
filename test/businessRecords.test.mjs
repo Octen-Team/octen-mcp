@@ -444,3 +444,25 @@ test("business_search: empty list items are not rendered, and an all-empty list 
   assert.ok(!/note=/.test(text), "a whitespace-only value is empty");
   assert.ok(!/^empty/m.test(text), text);
 });
+
+// ---- full-branch review on e01dfc5 -------------------------------------------
+
+test("business_search: a line break inside a fact value stays inside its list item", async () => {
+  const text = await render({
+    records: [{ title: "nl", facts: { form: "4\n", transactions: [{ footnote: "Sold under plan.\n\nSee note 2.", shares: 23143, price: 331.44 }] } }],
+  });
+  assert.match(text, /^ {2}- footnote=Sold under plan\. See note 2\., shares=23143, price=331\.44$/m);
+  assert.match(text, /\*\*Facts:\*\* form=4$/m);
+});
+
+test("business_search: blank table rows cost nothing and are not shown", async () => {
+  const text = await render({ records: [{ title: "b", facts: { table: { caption: "T", rows: [["", ""], ["A", "1"], [" ", ""]] } } }] });
+  assert.match(text, /^table: T\n {2}A \| 1$/m);
+  assert.ok(!/^ {2}$/m.test(text), "no blank row");
+});
+
+test("business_search: a scalar array with no visible values is not shown", async () => {
+  const text = await render({ records: [{ title: "s", facts: { form: "4", items: [null, "", "   "], codes: ["M", " ", "S"] } }] });
+  assert.ok(!/^items/m.test(text), text);
+  assert.match(text, /^codes: M; S$/m);
+});

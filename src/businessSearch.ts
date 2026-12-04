@@ -342,6 +342,7 @@ const FACTS_MAX = 4000;
 const CAPTION_MAX = 200;
 const CELL_MAX = 80;
 const TABLE_COLS_SHOWN = 12;
+const LEAF_MAX = 120;
 
 /** `flatten` with every array, however deep, capped at FACT_ITEMS_SHOWN and counted. */
 function flattenFacts(v: unknown): string {
@@ -354,7 +355,8 @@ function flattenFacts(v: unknown): string {
   if (typeof v === "object") {
     return Object.entries(v as Record<string, unknown>)
       .map(([k, val]) => {
-        const f = flattenFacts(val);
+        // A long text field is clipped on its own so the short fields after it survive.
+        const f = typeof val === "string" ? clip(val, LEAF_MAX) : flattenFacts(val);
         return f ? `${k}=${f}` : "";
       })
       .filter(Boolean)
@@ -365,6 +367,14 @@ function flattenFacts(v: unknown): string {
 
 function clip(s: string, max = FACT_TEXT_MAX): string {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
+}
+
+/** Clip a `k=v, k=v` line at a field boundary, so no value (a number above all) is cut short. */
+function clipFields(s: string, max = FACT_TEXT_MAX): string {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const at = cut.lastIndexOf(", ");
+  return at > 0 ? `${cut.slice(0, at)}, …` : `${cut}…`;
 }
 
 function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {
@@ -430,23 +440,32 @@ function formatFacts(facts: unknown): string[] {
       if (shown.every((x) => x == null || typeof x !== "object")) {
         rest.push(`${k}: ${clip(shown.map(flatten).filter(Boolean).join("; "))}${more}`);
       } else {
-        rest.push(`${k} (${v.length}):`, ...shown.map((x) => `  - ${clip(flattenFacts(x))}`));
+        rest.push(`${k} (${v.length}):`, ...shown.map((x) => `  - ${clipFields(flattenFacts(x))}`));
         if (more) rest.push(`  (+${v.length - FACT_ITEMS_SHOWN} more)`);
       }
     } else {
       const f = flattenFacts(v);
-      if (f) rest.push(`${k}: ${clip(f)}`);
+      if (f) rest.push(`${k}: ${clipFields(f)}`);
     }
   }
-  const lines = [...(scalars.length ? [`**Facts:** ${scalars.join(", ")}`] : []), ...rest];
-  const text = lines.join("\n");
-  if (text.length <= FACTS_MAX) return lines;
-  const cut = text.slice(0, FACTS_MAX);
-  const at = cut.lastIndexOf("\n");
-  return [
-    ...(at > 0 ? cut.slice(0, at) : cut).split("\n"),
-    `(facts truncated at ${FACTS_MAX} characters; the full filing is at the URL above)`,
-  ];
+  // The budget drops whole fields and lines, never part of one.
+  const out: string[] = [];
+  let used = 0;
+  let truncated = false;
+  let head = "";
+  for (const f of scalars) {
+    const next = head ? `${head}, ${f}` : `**Facts:** ${f}`;
+    if (next.length > FACTS_MAX) { truncated = true; break; }
+    head = next;
+  }
+  if (head) { out.push(head); used = head.length; }
+  for (const line of truncated ? [] : rest) {
+    if (used + line.length + 1 > FACTS_MAX) { truncated = true; break; }
+    out.push(line);
+    used += line.length + 1;
+  }
+  if (truncated) out.push(`(facts truncated at ${FACTS_MAX} characters; the full filing is at the URL above)`);
+  return out;
 }
 
 /** A party to a filing: `Apple Inc. (company, issuer; sec_cik=…, stock_ticker=…)`. */

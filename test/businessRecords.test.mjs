@@ -247,3 +247,25 @@ test("business_search: the entities option does not say time filters skip record
   assert.ok(!/ranked results only/.test(d), d);
   assert.match(d, /never apply to the cards/);
 });
+
+// ---- re-review findings on 6c6acb2 ------------------------------------------
+
+test("business_search: truncating facts never leaves a partial number", async () => {
+  // Sweep the filler so the amount straddles the 4,000-character cut somewhere.
+  for (let pad = 90; pad <= 150; pad++) {
+    const facts = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`k${i}`, "z".repeat(290)]));
+    facts.f = "z".repeat(pad);
+    facts.net_income = 987654321987;
+    const text = await render({ records: [{ title: "cut", facts }] });
+    const m = text.match(/net_income=(\d+)/);
+    assert.ok(!m || m[1] === "987654321987", `pad ${pad}: net_income=${m?.[1]}`);
+  }
+});
+
+test("business_search: a long text field does not hide the short fields after it", async () => {
+  const text = await render({
+    records: [{ title: "tx", facts: { transactions: [{ security: "S".repeat(400), shares: 374541, shares_owned_after: 3654959 }] } }],
+  });
+  assert.match(text, /shares=374541/);
+  assert.match(text, /shares_owned_after=3654959/);
+});

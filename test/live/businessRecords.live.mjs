@@ -50,8 +50,9 @@ try {
   });
   const qb = filings(q.text);
   check("10-Q: a table renders as columns and rows", !q.isError && qb.some((b) => /^table: /m.test(b) && /^ {2}columns: /m.test(b) && /^ {2}Total net sales \| /m.test(b)), q.text);
-  // The facts part alone: from the Facts line to the end, the truncation note allowed on top.
-  const factsLen = (b) => { const i = b.indexOf("**Facts:**"); return i < 0 ? 0 : b.length - i; };
+  // The facts part alone: everything after the title, URL and metadata lines, the truncation note allowed on top.
+  const META = /^(## Filing |https?:\/\/|\*\*(Filed|Source|Parties):\*\* )/;
+  const factsLen = (b) => b.split("\n").filter((l) => !META.test(l)).join("\n").length;
   const NOTE = "\n(facts truncated at 4000 characters; the full filing is at the URL above)".length;
   check("10-Q: every filing's facts stay within the 4,000-character budget", qb.length > 0 && qb.every((b) => factsLen(b) <= 4000 + NOTE),
     qb.map((b) => `${b.split("\n")[0]} facts=${factsLen(b)}`).join("\n"));

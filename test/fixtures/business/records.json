@@ -1,0 +1,824 @@
+{
+ "form4": {
+  "source": "edgar",
+  "title": "Apple Inc. Form 4, 2026-10-05, Timothy D Cook",
+  "url": "https://www.sec.gov/Archives/edgar/data/320193/000114036126038674/xslF345X06/form4.xml",
+  "highlight": "Common Stock 10/01/2026 M 374,541 A (1) 3,654,959 D(2) ... Common Stock(3) 10/01/2026 F 199,038 D $330.32 3,455,921 D(2) ... Common Stock(4) 10/02/2026 S 23,143 D $331.44(5) 3,432,778 D(2) ... Common Stock(4) 10/02/2026 S 39,492 D $332.16(6) 3,393,286 D(2) ... Common Stock(4) 10/02/2026 S 88,239 D $333.26(7) 3,305,047 D(2) ... Common Stock(4) 10/02/2026 S 40,879 D $333.94(8) 3,264,168 D(2) ... Common Stock 10/02/2026 G 26,325 D $0 3,237,843 D(2) ... Restricted Stock Unit (1) 10/01/2026 M 374,541 D (9)(10)(11)(12) (9)(10)(11)(12) Common Stock 374,541 (1) 0 D",
+  "time_published": "2026-10-05T22:42:45Z",
+  "entities": [
+   {
+    "type": "company",
+    "role": "issuer",
+    "name": "Apple Inc.",
+    "identifiers": {
+     "sec_cik": "0000320193",
+     "stock_ticker": "NASDAQ:AAPL"
+    }
+   },
+   {
+    "type": "person",
+    "role": "filer",
+    "name": "Timothy D Cook"
+   }
+  ],
+  "facts": {
+   "accession": "0001140361-26-038674",
+   "form": "4",
+   "relationship": "director; Executive Chair",
+   "reporting_owner": "Timothy D Cook",
+   "reporting_owner_cik": "0001214156",
+   "rule_10b5_1_plan": true,
+   "section": "Table I - Non-Derivative Securities Acquired, Disposed of, or Beneficially Owned",
+   "transactions": [
+    {
+     "code": "M",
+     "date": "2026-10-01",
+     "ownership": "direct",
+     "rule_10b5_1": true,
+     "security": "Common Stock",
+     "shares": 374541,
+     "shares_owned_after": 3654959,
+     "type": "Exercise or conversion of a derivative security"
+    },
+    {
+     "code": "F",
+     "date": "2026-10-01",
+     "ownership": "direct",
+     "price": 330.32,
+     "rule_10b5_1": true,
+     "security": "Common Stock",
+     "shares": 199038,
+     "shares_owned_after": 3455921,
+     "type": "Payment of exercise price or tax by delivering securities"
+    },
+    {
+     "code": "S",
+     "date": "2026-10-02",
+     "ownership": "direct",
+     "price": 331.44,
+     "rule_10b5_1": true,
+     "security": "Common Stock",
+     "shares": 23143,
+     "shares_owned_after": 3432778,
+     "type": "Open market or private sale"
+    },
+    {
+     "code": "S",
+     "date": "2026-10-02",
+     "ownership": "direct",
+     "price": 332.16,
+     "rule_10b5_1": true,
+     "security": "Common Stock",
+     "shares": 39492,
+     "shares_owned_after": 3393286,
+     "type": "Open market or private sale"
+    },
+    {
+     "code": "S",
+     "date": "2026-10-02",
+     "ownership": "direct",
+     "price": 333.26,
+     "rule_10b5_1": true,
+     "security": "Common Stock",
+     "shares": 88239,
+     "shares_owned_after": 3305047,
+     "type": "Open market or private sale"
+    },
+    {
+     "code": "S",
+     "date": "2026-10-02",
+     "ownership": "direct",
+     "price": 333.94,
+     "rule_10b5_1": true,
+     "security": "Common Stock",
+     "shares": 40879,
+     "shares_owned_after": 3264168,
+     "type": "Open market or private sale"
+    },
+    {
+     "code": "G",
+     "date": "2026-10-02",
+     "ownership": "direct",
+     "price": 0,
+     "rule_10b5_1": true,
+     "security": "Common Stock",
+     "shares": 26325,
+     "shares_owned_after": 3237843,
+     "type": "Gift"
+    },
+    {
+     "code": "M",
+     "date": "2026-10-01",
+     "ownership": "direct",
+     "rule_10b5_1": true,
+     "security": "Restricted Stock Unit",
+     "shares": 374541,
+     "shares_owned_after": 0,
+     "type": "Exercise or conversion of a derivative security"
+    }
+   ]
+  }
+ },
+ "tenq": {
+  "source": "edgar",
+  "title": "Apple Inc. 10-Q, 2026Q3, Item 1: Financial Statements",
+  "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000020/aapl-20260627.htm",
+  "highlight": "(In millions, except number of shares, which are reflected in thousands, and per-share amounts)\n\n|  | Three Months Ended June 27, 2026 | Three Months Ended June 28, 2025 | Nine Months Ended June 27, 2026 | Nine Months Ended June 28, 2025 |\n| --- | ---: | ---: | ---: | ---: |\n| Net sales: |  |  |  |  |\n| Products | $78,678 | $66,613 | $272,629 | $233,287 |\n| Services | 30,739 | 27,423 | 91,728 | 80,408 |\n| Total net sales | 109,417 | 94,036 | 364,357 | 313,695 |\n| Cost of sales: |  |  |  |  |\n| Products | 47,153 | 43,620 | 163,810 | 147,097 |\n| Services | 7,494 | 6,698 | 21,765 | 19,738 |\n| Total cost of sales | 54,647 | 50,318 | 185,575 | 166,835 |\n| Gross margin | 54,770 | 43,718 | 178,782 | 146,860 |\n| Operating expenses: |  |  |  |  |\n| Research and development | 11,729 | 8,866 | 34,035 | 25,684 |\n| Selling, general and administrative | 7,346 | 6,650 | 22,315 | 20,553 |\n| Total operating expenses | 19,075 | 15,516 | 56,350 | 46,237 |\n| Operating income | 35,695 | 28,202 | 122,432 | 100,623 |\n| Other income/(expense), net | 572 | (171) | 670 | (698) |\n| Income before provision for income taxes | 36,267 | 28,031 | 123,102 | 99,925 |\n| Provision for income taxes | 6,478 | 4,597 | 21,638 | 15,381 |\n| Net income | $29,789 | $23,434 | $101,464 | $84,544 |\n| Earnings per share: |  |  |  |  |\n| Basic | $2.03 | $1.57 | $6.91 | $5.64 |\n| Diluted | $2.02 | $1.57 | $6.88 | $5.62 |\n| Shares used in computing earnings per share: |  |  |  |  |",
+  "time_published": "2026-07-31T10:01:02Z",
+  "entities": [
+   {
+    "type": "company",
+    "role": "issuer",
+    "name": "Apple Inc.",
+    "identifiers": {
+     "sec_cik": "0000320193",
+     "stock_ticker": "NASDAQ:AAPL"
+    }
+   }
+  ],
+  "facts": {
+   "accession": "0000320193-26-000020",
+   "form": "10-Q",
+   "period": "2026Q3",
+   "period_end": "2026-06-27",
+   "section": "Part I Item 1 Financial Statements › CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)",
+   "table": {
+    "caption": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)",
+    "currency": "USD",
+    "header": [
+     "",
+     "Three Months Ended June 27, 2026",
+     "Three Months Ended June 28, 2025",
+     "Nine Months Ended June 27, 2026",
+     "Nine Months Ended June 28, 2025"
+    ],
+    "piece": 1,
+    "pieces": 2,
+    "rows": [
+     [
+      "Net sales:",
+      "",
+      "",
+      "",
+      ""
+     ],
+     [
+      "Products",
+      "$78,678",
+      "$66,613",
+      "$272,629",
+      "$233,287"
+     ],
+     [
+      "Services",
+      "30,739",
+      "27,423",
+      "91,728",
+      "80,408"
+     ],
+     [
+      "Total net sales",
+      "109,417",
+      "94,036",
+      "364,357",
+      "313,695"
+     ],
+     [
+      "Cost of sales:",
+      "",
+      "",
+      "",
+      ""
+     ],
+     [
+      "Products",
+      "47,153",
+      "43,620",
+      "163,810",
+      "147,097"
+     ],
+     [
+      "Services",
+      "7,494",
+      "6,698",
+      "21,765",
+      "19,738"
+     ],
+     [
+      "Total cost of sales",
+      "54,647",
+      "50,318",
+      "185,575",
+      "166,835"
+     ],
+     [
+      "Gross margin",
+      "54,770",
+      "43,718",
+      "178,782",
+      "146,860"
+     ],
+     [
+      "Operating expenses:",
+      "",
+      "",
+      "",
+      ""
+     ],
+     [
+      "Research and development",
+      "11,729",
+      "8,866",
+      "34,035",
+      "25,684"
+     ],
+     [
+      "Selling, general and administrative",
+      "7,346",
+      "6,650",
+      "22,315",
+      "20,553"
+     ],
+     [
+      "Total operating expenses",
+      "19,075",
+      "15,516",
+      "56,350",
+      "46,237"
+     ],
+     [
+      "Operating income",
+      "35,695",
+      "28,202",
+      "122,432",
+      "100,623"
+     ],
+     [
+      "Other income/(expense), net",
+      "572",
+      "(171)",
+      "670",
+      "(698)"
+     ],
+     [
+      "Income before provision for income taxes",
+      "36,267",
+      "28,031",
+      "123,102",
+      "99,925"
+     ],
+     [
+      "Provision for income taxes",
+      "6,478",
+      "4,597",
+      "21,638",
+      "15,381"
+     ],
+     [
+      "Net income",
+      "$29,789",
+      "$23,434",
+      "$101,464",
+      "$84,544"
+     ],
+     [
+      "Earnings per share:",
+      "",
+      "",
+      "",
+      ""
+     ],
+     [
+      "Basic",
+      "$2.03",
+      "$1.57",
+      "$6.91",
+      "$5.64"
+     ],
+     [
+      "Diluted",
+      "$2.02",
+      "$1.57",
+      "$6.88",
+      "$5.62"
+     ],
+     [
+      "Shares used in computing earnings per share:",
+      "",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "scale": "millions",
+    "units": "(In millions, except number of shares, which are reflected in thousands, and per-share amounts)"
+   },
+   "xbrl": [
+    {
+     "concept": "us-gaap:GrossProfit",
+     "label": "Gross Profit",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 54770000000
+    },
+    {
+     "concept": "us-gaap:GrossProfit",
+     "label": "Gross Profit",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 43718000000
+    },
+    {
+     "concept": "us-gaap:GrossProfit",
+     "label": "Gross Profit",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 178782000000
+    },
+    {
+     "concept": "us-gaap:GrossProfit",
+     "label": "Gross Profit",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 146860000000
+    },
+    {
+     "concept": "us-gaap:SellingGeneralAndAdministrativeExpense",
+     "label": "Selling, General and Administrative Expense",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 7346000000
+    },
+    {
+     "concept": "us-gaap:SellingGeneralAndAdministrativeExpense",
+     "label": "Selling, General and Administrative Expense",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 6650000000
+    },
+    {
+     "concept": "us-gaap:SellingGeneralAndAdministrativeExpense",
+     "label": "Selling, General and Administrative Expense",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 22315000000
+    },
+    {
+     "concept": "us-gaap:SellingGeneralAndAdministrativeExpense",
+     "label": "Selling, General and Administrative Expense",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 20553000000
+    },
+    {
+     "concept": "us-gaap:OperatingExpenses",
+     "label": "Operating Expenses",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 19075000000
+    },
+    {
+     "concept": "us-gaap:OperatingExpenses",
+     "label": "Operating Expenses",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 15516000000
+    },
+    {
+     "concept": "us-gaap:OperatingExpenses",
+     "label": "Operating Expenses",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 56350000000
+    },
+    {
+     "concept": "us-gaap:OperatingExpenses",
+     "label": "Operating Expenses",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 46237000000
+    },
+    {
+     "concept": "us-gaap:NonoperatingIncomeExpense",
+     "label": "Nonoperating Income (Expense)",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 572000000
+    },
+    {
+     "concept": "us-gaap:NonoperatingIncomeExpense",
+     "label": "Nonoperating Income (Expense)",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": -171000000
+    },
+    {
+     "concept": "us-gaap:NonoperatingIncomeExpense",
+     "label": "Nonoperating Income (Expense)",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 670000000
+    },
+    {
+     "concept": "us-gaap:NonoperatingIncomeExpense",
+     "label": "Nonoperating Income (Expense)",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": -698000000
+    },
+    {
+     "concept": "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+     "label": "Income (Loss) from Continuing Operations before Income Taxes, Noncontrolling Interest",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 36267000000
+    },
+    {
+     "concept": "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+     "label": "Income (Loss) from Continuing Operations before Income Taxes, Noncontrolling Interest",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 28031000000
+    },
+    {
+     "concept": "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+     "label": "Income (Loss) from Continuing Operations before Income Taxes, Noncontrolling Interest",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 123102000000
+    },
+    {
+     "concept": "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+     "label": "Income (Loss) from Continuing Operations before Income Taxes, Noncontrolling Interest",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 99925000000
+    },
+    {
+     "concept": "us-gaap:IncomeTaxExpenseBenefit",
+     "label": "Income Tax Expense (Benefit)",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 6478000000
+    },
+    {
+     "concept": "us-gaap:IncomeTaxExpenseBenefit",
+     "label": "Income Tax Expense (Benefit)",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 4597000000
+    },
+    {
+     "concept": "us-gaap:IncomeTaxExpenseBenefit",
+     "label": "Income Tax Expense (Benefit)",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 21638000000
+    },
+    {
+     "concept": "us-gaap:IncomeTaxExpenseBenefit",
+     "label": "Income Tax Expense (Benefit)",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 15381000000
+    },
+    {
+     "concept": "us-gaap:NetIncomeLoss",
+     "label": "Net Income (Loss) Attributable to Parent",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 29789000000
+    },
+    {
+     "concept": "us-gaap:NetIncomeLoss",
+     "label": "Net Income (Loss) Attributable to Parent",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 23434000000
+    },
+    {
+     "concept": "us-gaap:NetIncomeLoss",
+     "label": "Net Income (Loss) Attributable to Parent",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 101464000000
+    },
+    {
+     "concept": "us-gaap:NetIncomeLoss",
+     "label": "Net Income (Loss) Attributable to Parent",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 84544000000
+    },
+    {
+     "concept": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 109417000000
+    },
+    {
+     "concept": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 94036000000
+    },
+    {
+     "concept": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 364357000000
+    },
+    {
+     "concept": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 313695000000
+    },
+    {
+     "concept": "us-gaap:EarningsPerShareBasic",
+     "label": "Earnings Per Share, Basic",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD-per-shares",
+     "value": 2.03
+    },
+    {
+     "concept": "us-gaap:EarningsPerShareBasic",
+     "label": "Earnings Per Share, Basic",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD-per-shares",
+     "value": 1.57
+    },
+    {
+     "concept": "us-gaap:EarningsPerShareBasic",
+     "label": "Earnings Per Share, Basic",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD-per-shares",
+     "value": 6.91
+    },
+    {
+     "concept": "us-gaap:EarningsPerShareBasic",
+     "label": "Earnings Per Share, Basic",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD-per-shares",
+     "value": 5.64
+    },
+    {
+     "concept": "us-gaap:EarningsPerShareDiluted",
+     "label": "Earnings Per Share, Diluted",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD-per-shares",
+     "value": 2.02
+    },
+    {
+     "concept": "us-gaap:EarningsPerShareDiluted",
+     "label": "Earnings Per Share, Diluted",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD-per-shares",
+     "value": 1.57
+    },
+    {
+     "concept": "us-gaap:EarningsPerShareDiluted",
+     "label": "Earnings Per Share, Diluted",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD-per-shares",
+     "value": 6.88
+    },
+    {
+     "concept": "us-gaap:EarningsPerShareDiluted",
+     "label": "Earnings Per Share, Diluted",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD-per-shares",
+     "value": 5.62
+    },
+    {
+     "concept": "us-gaap:CostOfGoodsAndServicesSold",
+     "label": "Cost of Product and Service Sold",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 54647000000
+    },
+    {
+     "concept": "us-gaap:ResearchAndDevelopmentExpense",
+     "label": "Research and Development Expense",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 11729000000
+    },
+    {
+     "concept": "us-gaap:OperatingIncomeLoss",
+     "label": "Operating Income (Loss)",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 35695000000
+    },
+    {
+     "concept": "us-gaap:CostOfGoodsAndServicesSold",
+     "label": "Cost of Product and Service Sold",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 50318000000
+    },
+    {
+     "concept": "us-gaap:ResearchAndDevelopmentExpense",
+     "label": "Research and Development Expense",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 8866000000
+    },
+    {
+     "concept": "us-gaap:OperatingIncomeLoss",
+     "label": "Operating Income (Loss)",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 28202000000
+    },
+    {
+     "concept": "us-gaap:CostOfGoodsAndServicesSold",
+     "label": "Cost of Product and Service Sold",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 185575000000
+    },
+    {
+     "concept": "us-gaap:ResearchAndDevelopmentExpense",
+     "label": "Research and Development Expense",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 34035000000
+    },
+    {
+     "concept": "us-gaap:OperatingIncomeLoss",
+     "label": "Operating Income (Loss)",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 122432000000
+    },
+    {
+     "concept": "us-gaap:CostOfGoodsAndServicesSold",
+     "label": "Cost of Product and Service Sold",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 166835000000
+    },
+    {
+     "concept": "us-gaap:ResearchAndDevelopmentExpense",
+     "label": "Research and Development Expense",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 25684000000
+    },
+    {
+     "concept": "us-gaap:OperatingIncomeLoss",
+     "label": "Operating Income (Loss)",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 100623000000
+    },
+    {
+     "concept": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "dimensions": {
+      "srt:ProductOrServiceAxis": "Products"
+     },
+     "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 78678000000
+    },
+    {
+     "concept": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "dimensions": {
+      "srt:ProductOrServiceAxis": "Products"
+     },
+     "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 66613000000
+    },
+    {
+     "concept": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "dimensions": {
+      "srt:ProductOrServiceAxis": "Products"
+     },
+     "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 272629000000
+    },
+    {
+     "concept": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "dimensions": {
+      "srt:ProductOrServiceAxis": "Products"
+     },
+     "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 233287000000
+    },
+    {
+     "concept": "us-gaap:CostOfGoodsAndServicesSold",
+     "dimensions": {
+      "srt:ProductOrServiceAxis": "Products"
+     },
+     "label": "Cost of Product and Service Sold",
+     "period_end": "2026-06-27",
+     "period_start": "2026-03-29",
+     "unit": "USD",
+     "value": 47153000000
+    },
+    {
+     "concept": "us-gaap:CostOfGoodsAndServicesSold",
+     "dimensions": {
+      "srt:ProductOrServiceAxis": "Products"
+     },
+     "label": "Cost of Product and Service Sold",
+     "period_end": "2025-06-28",
+     "period_start": "2025-03-30",
+     "unit": "USD",
+     "value": 43620000000
+    },
+    {
+     "concept": "us-gaap:CostOfGoodsAndServicesSold",
+     "dimensions": {
+      "srt:ProductOrServiceAxis": "Products"
+     },
+     "label": "Cost of Product and Service Sold",
+     "period_end": "2026-06-27",
+     "period_start": "2025-09-28",
+     "unit": "USD",
+     "value": 163810000000
+    },
+    {
+     "concept": "us-gaap:CostOfGoodsAndServicesSold",
+     "dimensions": {
+      "srt:ProductOrServiceAxis": "Products"
+     },
+     "label": "Cost of Product and Service Sold",
+     "period_end": "2025-06-28",
+     "period_start": "2024-09-29",
+     "unit": "USD",
+     "value": 147097000000
+    }
+   ]
+  }
+ }
+}

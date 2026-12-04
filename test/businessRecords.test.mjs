@@ -1,0 +1,190 @@
+/**
+ * business_search `records`: SEC filings returned beside the cards and the
+ * ranked results. The API returns them by default, so before this the tool
+ * dropped them on every call — including their billed `full_content`.
+ *
+ * Fixture: test/fixtures/business/records.json (two production records,
+ * captured 2026-12-04, unmodified). Run with `npm test`.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+process.env.OCTEN_API_KEY = process.env.OCTEN_API_KEY ?? "test-key";
+
+const { businessSearchTool, handleBusinessSearch } = await import("../dist/businessSearch.js");
+const { _setFetchForTests } = await import("../dist/http.js");
+
+const FIXTURE = JSON.parse(readFileSync(new URL("./fixtures/business/records.json", import.meta.url), "utf8"));
+
+function captureFetch(responseData = { code: 0, data: { results: [] } }) {
+  const captured = {};
+  _setFetchForTests(async (url, init) => {
+    captured.url = String(url);
+    captured.body = JSON.parse(init.body);
+    return { status: 200, json: async () => responseData };
+  });
+  return captured;
+}
+
+async function render(data) {
+  captureFetch({ code: 0, data });
+  return (await handleBusinessSearch({ query: "Apple filings" })).content[0].text;
+}
+
+// ---- schema and request -----------------------------------------------------
+
+test("business_search: schema declares `records` with the documented options", () => {
+  const r = businessSearchTool.inputSchema.properties.records;
+  assert.ok(r, "records missing from business_search inputSchema");
+  assert.equal(r.type, "object");
+  assert.equal(r.properties.enable.type, "boolean");
+  assert.equal(r.properties.enable.default, true);
+  assert.equal(r.properties.count.default, 5);
+  assert.equal(r.properties.sources.type, "array");
+  assert.deepEqual(r.properties.sources.items.enum, ["edgar"]);
+  // The filters that do not reach records must be named, or a model narrowing
+  // by domain will think the filings were narrowed too.
+  assert.match(r.description, /filing date/);
+  assert.match(r.description, /domain/);
+  assert.match(r.description, /language/);
+  assert.match(r.description, /full_content/, "the billing interaction must be stated");
+});
+
+test("business_search: the description no longer promises a plain list from entities.enable alone", () => {
+  // Records are on by default, so turning off the cards no longer leaves a
+  // plain ranked list.
+  assert.ok(!/plain ranked list instead/.test(businessSearchTool.description));
+  assert.match(businessSearchTool.description, /records\.enable/);
+  assert.match(businessSearchTool.description, /SEC/);
+});
+
+test("business_search: `records` is passed through as given and not injected when absent", async () => {
+  let captured = captureFetch();
+  await handleBusinessSearch({ query: "Apple Form 4", records: { count: 10, sources: ["edgar"] } });
+  assert.deepEqual(captured.body.records, { count: 10, sources: ["edgar"] });
+
+  captured = captureFetch();
+  await handleBusinessSearch({ query: "Apple Form 4", records: { enable: false } });
+  assert.deepEqual(captured.body.records, { enable: false });
+
+  captured = captureFetch();
+  await handleBusinessSearch({ query: "Apple" });
+  assert.equal("records" in captured.body, false, "server default must apply");
+});
+
+// ---- rendering --------------------------------------------------------------
+
+test("business_search: a Form 4 record keeps its parties, every transaction and its highlight", async () => {
+  const text = await render({ records: [FIXTURE.form4], results: [] });
+
+  assert.match(text, /^## Filing 1\/1: Apple Inc\. Form 4, 2026-10-05, Timothy D Cook$/m);
+  assert.ok(text.includes(FIXTURE.form4.url));
+  assert.match(text, /\*\*Filed:\*\* 2026-10-05T22:42:45Z/);
+  assert.match(text, /\*\*Source:\*\* edgar/);
+  assert.match(text,
+    /\*\*Parties:\*\* Apple Inc\. \(company, issuer; sec_cik=0000320193, stock_ticker=NASDAQ:AAPL\); Timothy D Cook \(person, filer\)/);
+  assert.match(text, /\*\*Facts:\*\* form=4, /, "form leads the facts line");
+  assert.match(text, /rule_10b5_1_plan=true/);
+  assert.match(text, /^transactions \(8\):$/m);
+  // All eight fit under the cap; the sales are what an insider question turns on.
+  for (const price of ["330.32", "331.44", "332.16", "333.26", "333.94"]) {
+    assert.ok(text.includes(`price=${price}`), `transaction at ${price} missing`);
+  }
+  assert.ok(!/more\)/.test(text), "nothing was cut, so nothing says it was");
+  assert.match(text, /### Highlight\nCommon Stock 10\/01\/2026 M 374,541/);
+});
+
+test("business_search: a 10-Q table reads as rows and the xbrl array is capped", async () => {
+  const text = await render({ records: [FIXTURE.tenq], results: [] });
+
+  assert.match(text, /\*\*Facts:\*\* form=10-Q, accession=0000320193-26-000020, period=2026Q3, period_end=2026-06-27/);
+  assert.match(text,
+    /^table: CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS \(Unaudited\) \(\(In millions, except number of shares, which are reflected in thousands, and per-share amounts\); piece 1 of 2; currency=USD; scale=millions\)$/m);
+  assert.match(text,
+    /^ {2}columns: Three Months Ended June 27, 2026 \| Three Months Ended June 28, 2025 \| Nine Months Ended June 27, 2026 \| Nine Months Ended June 28, 2025$/m);
+  assert.match(text, /^ {2}Total net sales \| 109,417 \| 94,036 \| 364,357 \| 313,695$/m);
+  assert.match(text, /^ {2}Net income \| \$29,789 \| \$23,434 \| \$101,464 \| \$84,544$/m);
+  assert.match(text, /^ {2}Net sales:$/m, "trailing empty cells are dropped");
+  assert.match(text, /^xbrl \(60\):$/m);
+  assert.match(text, /^ {2}\(\+50 more\)$/m);
+  assert.equal((text.match(/concept=us-gaap:/g) ?? []).length, 10);
+
+  // The raw facts are 14 KB, 12.5 KB of it xbrl. The whole record — highlight
+  // included — must stay a fraction of that.
+  const factsBytes = JSON.stringify(FIXTURE.tenq.facts).length;
+  assert.ok(factsBytes > 13000, `fixture changed: ${factsBytes}`);
+  assert.ok(text.length < 6000, `rendered ${text.length} characters`);
+});
+
+test("business_search: records alone are a result, and sit between the cards and the ranked results", async () => {
+  const alone = await render({ records: [FIXTURE.form4], entities: [], results: [] });
+  assert.ok(!alone.startsWith("No business results"), "records alone used to read as no results");
+
+  const all = await render({
+    entities: [{ type: "company", name: "Apple Inc." }],
+    records: [FIXTURE.form4, FIXTURE.tenq],
+    results: [{ title: "Apple newsroom", url: "https://www.apple.com/newsroom/" }],
+  });
+  const card = all.indexOf("## Company 1/1");
+  const f1 = all.indexOf("## Filing 1/2");
+  const f2 = all.indexOf("## Filing 2/2");
+  const result = all.indexOf("## Result 1/1");
+  assert.ok(card >= 0 && card < f1 && f1 < f2 && f2 < result, `order: ${[card, f1, f2, result]}`);
+
+  assert.match(await render({ records: [], entities: [], results: [] }), /^No business results/);
+});
+
+test("business_search: a record's full_content is kept, since the caller is billed for it", async () => {
+  const text = await render({ records: [{ ...FIXTURE.form4, full_content: "FORM 4 full text body" }] });
+  assert.match(text, /### Content\nFORM 4 full text body/);
+});
+
+// ---- facts whose shape is not the two above ---------------------------------
+
+test("business_search: facts of any shape render without throwing and stay bounded", async () => {
+  const long = "x".repeat(10000);
+  const text = await render({
+    records: [
+      { title: "no facts", facts: null },
+      { title: "string facts", facts: "8-K Item 5.02" },
+      {
+        title: "odd facts",
+        facts: {
+          items: ["2.02", "9.01"],
+          exhibit: { number: "99.1", description: "Press release" },
+          note: long,
+          many: Array.from({ length: 25 }, (_, i) => `v${i}`),
+          empty: [],
+        },
+      },
+      { facts: { form: "8-K" }, entities: "Apple Inc." },
+    ],
+  });
+
+  assert.match(text, /## Filing 1\/4: no facts/);
+  assert.match(text, /\*\*Facts:\*\* 8-K Item 5\.02/);
+  assert.match(text, /^items: 2\.02; 9\.01$/m);
+  assert.match(text, /^exhibit: number=99\.1, description=Press release$/m);
+  assert.match(text, /note=x{299}…/, "a long string is clipped");
+  assert.ok(!text.includes("x".repeat(400)));
+  assert.match(text, /^many: v0; v1; v2; v3; v4; v5; v6; v7; v8; v9 \(\+15 more\)$/m);
+  assert.ok(!/^empty/m.test(text), "an empty value is not printed");
+  assert.match(text, /## Filing 4\/4: \(untitled\)/);
+  assert.match(text, /\*\*Parties:\*\* Apple Inc\./);
+});
+
+test("business_search: one record's facts are cut at a fixed budget, with a note", async () => {
+  // Fifty keys of 290 characters: every value survives the per-value clip, so
+  // only the per-record budget can keep this in check.
+  const facts = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, { text: "y".repeat(290) }]));
+  const text = await render({ records: [{ title: "huge", facts }] });
+  assert.match(text, /\(facts truncated at 4000 characters; the full filing is at the URL above\)/);
+  assert.ok(text.length < 5000, `rendered ${text.length} characters`);
+});
+
+test("business_search: a non-array `records` does not throw", async () => {
+  const text = await render({ records: { unexpected: true }, results: [{ title: "r", url: "https://e.com" }] });
+  assert.match(text, /## Result 1\/1/);
+  assert.ok(!text.includes("## Filing"));
+});

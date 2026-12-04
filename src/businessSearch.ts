@@ -355,8 +355,8 @@ function flattenFacts(v: unknown): string {
   if (typeof v === "object") {
     return Object.entries(v as Record<string, unknown>)
       .map(([k, val]) => {
-        // A long text field is clipped on its own so the short fields after it survive.
-        const f = typeof val === "string" ? clip(val, LEAF_MAX) : flattenFacts(val);
+        // Each field is bounded on its own so a long one cannot hide the short fields after it.
+        const f = typeof val === "string" ? clip(val, LEAF_MAX) : clipFields(flattenFacts(val), LEAF_MAX);
         return f ? `${k}=${f}` : "";
       })
       .filter(Boolean)
@@ -369,12 +369,12 @@ function clip(s: string, max = FACT_TEXT_MAX): string {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
 }
 
-/** Clip a `k=v, k=v` line at a field boundary, so no value (a number above all) is cut short. */
+/** Clip at a field or item boundary (`, ` or `; `), so no value (a number above all) is cut short. */
 function clipFields(s: string, max = FACT_TEXT_MAX): string {
   if (s.length <= max) return s;
-  const cut = s.slice(0, max - 1);
-  const at = cut.lastIndexOf(", ");
-  return at > 0 ? `${cut.slice(0, at)}, …` : `${cut}…`;
+  const cut = s.slice(0, max - 2);
+  const at = Math.max(cut.lastIndexOf(", "), cut.lastIndexOf("; "));
+  return at > 0 ? `${cut.slice(0, at + 2)}…` : `${cut}…`;
 }
 
 function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {

@@ -269,3 +269,18 @@ test("business_search: a long text field does not hide the short fields after it
   assert.match(text, /shares=374541/);
   assert.match(text, /shares_owned_after=3654959/);
 });
+
+// ---- re-review findings on 13d6fe0 ------------------------------------------
+
+test("business_search: a long note inside an array does not hide the trade figures after it", async () => {
+  const text = await render({
+    records: [{
+      title: "fn",
+      facts: { transactions: [
+        { footnotes: ["N".repeat(500)], shares: 374541, price: 330.32 },
+        { footnotes: Array.from({ length: 5 }, (_, i) => `${i}${"n".repeat(99)}`), shares: 199038, price: 331.44 },
+      ] },
+    }],
+  });
+  for (const v of ["shares=374541", "price=330.32", "shares=199038", "price=331.44"]) assert.ok(text.includes(v), v);
+});

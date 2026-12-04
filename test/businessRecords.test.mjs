@@ -352,3 +352,23 @@ test("business_search: a filing's parties are capped with a count", async () => 
   assert.match(text, /\*\*Parties:\*\* Person 0 \(person, filer\);.*Person 9 \(person, filer\); \(\+5 more\)$/m);
   assert.ok(!text.includes("Person 10"));
 });
+
+test("business_search: a table row never appears without its caption and columns", async () => {
+  // Sweep the space left so the cut lands before, inside and after the table's head.
+  let shown = 0, skipped = 0;
+  for (let pad = 2000; pad <= 3900; pad += 3) {
+    const facts = { form: "10-Q" };
+    for (let i = 0, left = pad; left > 0; i++, left -= 290) facts[`k${i}`] = "z".repeat(Math.min(left, 290));
+    facts.table = {
+      caption: "C".repeat(190), units: "(dollars in millions)",
+      header: ["", "Three Months Ended June 27, 2026", "Three Months Ended June 28, 2025"],
+      rows: [["Total net sales", "109,417", "94,036"], ["Net income", "29,789", "23,434"]],
+    };
+    const text = await render({ records: [{ title: "t", facts }] });
+    if (/Total net sales \|/.test(text)) {
+      assert.match(text, /^table: C+.*\n {2}columns: Three Months Ended June 27, 2026 \| Three Months Ended June 28, 2025\n {2}Total net sales/m, `pad=${pad}`);
+      shown++;
+    } else skipped++;
+  }
+  assert.ok(shown > 0 && skipped > 0, `the sweep must cover both outcomes: shown=${shown} skipped=${skipped}`);
+});

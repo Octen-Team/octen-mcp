@@ -397,7 +397,8 @@ function cells(row: unknown, isHeader = false): string {
   return `${c.join(" | ")}${extra > 0 ? ` (+${extra} more columns)` : ""}`;
 }
 
-function formatTable(key: string, t: any): string[] {
+/** `head` lines (caption, columns) come first; the budget never shows a row without them. */
+function formatTable(key: string, t: any): { lines: string[]; head: number } {
   const meta = [
     typeof t.units === "string" && t.units ? clip(t.units) : "",
     typeof t.pieces === "number" && t.pieces > 1 ? `piece ${t.piece ?? "?"} of ${t.pieces}` : "",
@@ -412,9 +413,10 @@ function formatTable(key: string, t: any): string[] {
   if (Array.isArray(t.header) && t.header.some((h: unknown) => flattenFacts(h).trim())) {
     out.push(`  columns: ${cells(t.header, true)}`);
   }
+  const head = out.length;
   out.push(...t.rows.slice(0, TABLE_ROWS_SHOWN).map((r: unknown) => `  ${cells(r)}`));
   if (t.rows.length > TABLE_ROWS_SHOWN) out.push(`  (+${t.rows.length - TABLE_ROWS_SHOWN} more rows)`);
-  return out;
+  return { lines: out, head };
 }
 
 function formatFacts(facts: unknown): string[] {
@@ -428,13 +430,13 @@ function formatFacts(facts: unknown): string[] {
   const entries = Object.entries(facts as Record<string, unknown>)
     .sort(([a], [b]) => Number(b === "form") - Number(a === "form"));
   const scalars: string[] = [];
-  const rest: string[] = [];
+  const rest: (string | { lines: string[]; head: number })[] = [];
   for (const [k, v] of entries) {
     if (v == null || typeof v !== "object") {
       const f = flattenFacts(v);
       if (f) scalars.push(`${k}=${typeof v === "string" ? clip(f) : f}`);
     } else if (isTable(v)) {
-      rest.push(...formatTable(k, v));
+      rest.push(formatTable(k, v));
     } else if (Array.isArray(v)) {
       if (!v.length) continue;
       const more = v.length > FACT_ITEMS_SHOWN ? ` (+${v.length - FACT_ITEMS_SHOWN} more)` : "";
@@ -462,7 +464,19 @@ function formatFacts(facts: unknown): string[] {
   }
   if (head) { out.push(head); used = head.length; }
   const OMITTED = "  - (omitted: too long for the facts budget)";
-  for (const line of rest) {
+  for (const item of rest) {
+    if (typeof item !== "string") {
+      // A table goes in only with its caption, columns and at least one row.
+      const need = item.lines.slice(0, item.head + 1).join("\n").length + 1;
+      if (used + need > FACTS_MAX) { truncated = true; continue; }
+      for (const line of item.lines) {
+        if (used + line.length + 1 > FACTS_MAX) { truncated = true; break; }
+        out.push(line);
+        used += line.length + 1;
+      }
+      continue;
+    }
+    const line = item;
     // Skip a line that does not fit and keep going: a shorter one after it may still fit.
     // A skipped list item leaves a marker, so the count in its heading still adds up.
     if (used + line.length + 1 > FACTS_MAX) {

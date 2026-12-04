@@ -396,33 +396,36 @@ function cells(row: unknown, isHeader = false): string {
   const c = row.slice(0, TABLE_COLS_SHOWN + 1).map((x) => cell(x, isHeader));
   while (c.length && !c[c.length - 1]) c.pop();
   if (isHeader && c.length && !c[0]) c.shift();
+  if (!c.some(Boolean)) return "";
   const extra = row.length - 1 - TABLE_COLS_SHOWN;
   return `${c.join(" | ")}${extra > 0 ? ` (+${extra} more columns)` : ""}`;
 }
 
 /** `head` lines (caption, columns) come first; the budget never shows a row without them. */
-function formatTable(key: string, t: any): { lines: string[]; head: number } {
+function formatTable(key: string, t: any): FactGroup {
   const meta = [
-    typeof t.units === "string" && t.units ? clip(t.units) : "",
+    typeof t.units === "string" && t.units ? clip(flattenFacts(t.units)) : "",
     typeof t.pieces === "number" && t.pieces > 1 ? `piece ${t.piece ?? "?"} of ${t.pieces}` : "",
     ...Object.entries(t)
       .filter(([k, v]) => !["rows", "header", "caption", "units", "piece", "pieces"].includes(k)
         && (v == null || typeof v !== "object"))
-      .map(([k, v]) => (flattenFacts(v) ? `${k}=${typeof v === "string" ? clip(v) : flattenFacts(v)}` : "")),
+      .map(([k, v]) => (flattenFacts(v) ? `${k}=${typeof v === "string" ? clip(flattenFacts(v)) : flattenFacts(v)}` : "")),
   ].filter(Boolean);
   // The caption is clipped on its own so the units and scale after it survive.
-  const caption = typeof t.caption === "string" ? clip(t.caption, CAPTION_MAX) : "";
+  const caption = typeof t.caption === "string" ? clip(flattenFacts(t.caption), CAPTION_MAX) : "";
   const out = [`${key}: ${caption}${meta.length ? `${caption ? " " : ""}(${meta.join("; ")})` : ""}`];
   if (Array.isArray(t.header) && t.header.some((h: unknown) => flattenFacts(h).trim())) {
     out.push(`  columns: ${cells(t.header, true)}`);
   }
   const head = out.length;
-  out.push(...t.rows.slice(0, TABLE_ROWS_SHOWN).map((r: unknown) => `  ${cells(r)}`).filter((l: string) => l.trim()));
-  if (t.rows.length > TABLE_ROWS_SHOWN) out.push(`  (+${t.rows.length - TABLE_ROWS_SHOWN} more rows)`);
-  return { lines: out, head };
+  const rows = t.rows.map((r: unknown) => cells(r)).filter(Boolean);
+  out.push(...rows.slice(0, TABLE_ROWS_SHOWN).map((r: string) => `  ${r}`));
+  return { lines: out, head, rows: rows.length };
 }
 
-type FactGroup = { lines: string[]; head: number };
+// `rows` marks a table: its rows depend on the section labels above them, so they are shown
+// in order and stop at the first that does not fit, with the remainder counted.
+type FactGroup = { lines: string[]; head: number; rows?: number };
 
 function formatFacts(facts: unknown): string[] {
   // An array is rendered like an array field, so it goes through the same budget.
@@ -487,8 +490,13 @@ function formatFacts(facts: unknown): string[] {
     if (used + headLen > FACTS_MAX) { truncated = true; continue; }
     // Real entries first; markers only take what space is left, so they never crowd one out.
     let room = FACTS_MAX - used - headLen;
+    const bodyLen = body.reduce((n, l) => n + l.length + 1, 0);
+    const rowsMore = (n: number) => `  (+${n} more rows)`;
+    // A table that cannot show every row keeps room for the line that counts the rest.
+    if (g.rows !== undefined && (bodyLen > room || g.rows > body.length)) room -= rowsMore(g.rows).length + 1;
+    let stop = false;
     const keep = body.map((line) => {
-      if (line.length + 1 > room) return false;
+      if (stop || line.length + 1 > room) { stop = g.rows !== undefined; return false; }
       room -= line.length + 1;
       return true;
     });
@@ -504,6 +512,10 @@ function formatFacts(facts: unknown): string[] {
       // A skipped list item leaves a marker, so the count in its heading still adds up.
       else if (line.startsWith("  - ") && room >= OMITTED.length + 1) { put(OMITTED); room -= OMITTED.length + 1; }
     });
+    if (g.rows !== undefined) {
+      const shownRows = keep.filter(Boolean).length;
+      if (g.rows > shownRows) put(rowsMore(g.rows - shownRows));
+    }
   }
   if (truncated) out.push(`(facts truncated at ${FACTS_MAX} characters; the full filing is at the URL above)`);
   return out;

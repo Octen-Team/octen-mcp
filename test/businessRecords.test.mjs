@@ -394,15 +394,22 @@ test("business_search: a list item never appears without its heading", async () 
   assert.ok(shown > 0 && skipped > 0, `shown=${shown} skipped=${skipped}`);
 });
 
-test("business_search: a table row too long for the budget does not drop the shorter rows after it", async () => {
-  let hit = false;
-  for (let pad = 2000; pad <= 3900 && !hit; pad += 2) {
-    const long = ["Long", ...Array.from({ length: 12 }, () => "9".repeat(70))];
-    const facts = { ...filler(pad), table: { caption: "T", rows: [["A", "1"], long, ["B", "2"]] } };
-    const text = await render({ records: [{ title: "t", facts }] });
-    hit = /^ {2}A \| 1$/m.test(text) && /^ {2}B \| 2$/m.test(text) && !/^ {2}Long \|/m.test(text);
+test("business_search: table rows are never shown out of order or under the wrong section", async () => {
+  // Rows depend on the section labels above them (10-Q: "Products" under both Net sales and
+  // Cost of sales), so a table stops at the first row that does not fit instead of skipping it.
+  const rows = [["Net sales:"], ["Products", "78,678"], ["L".repeat(60), ...Array.from({ length: 12 }, () => "9".repeat(70))], ["Cost of sales:"], ["Products", "47,153"]];
+  let stopped = 0;
+  for (let pad = 2000; pad <= 3900; pad += 2) {
+    const text = await render({ records: [{ title: "t", facts: { ...filler(pad), table: { caption: "T", rows } } }] });
+    const body = text.split("\n").filter((l) => /^ {2}(Net sales:|Products|L+ \||Cost of sales:)/.test(l)).map((l) => l.trim().split(" |")[0]);
+    const want = rows.map((r) => r[0]).slice(0, body.length);
+    assert.deepEqual(body, want, `pad=${pad}: rows must be a prefix`);
+    if (body.length > 0 && body.length < rows.length) {
+      stopped++;
+      assert.match(text, /^ {2}\(\+\d+ more rows\)$/m, `pad=${pad}: a stopped table says so`);
+    }
   }
-  assert.ok(hit, "some budget fits A and B but not the long row between them");
+  assert.ok(stopped > 0, "the sweep must reach a stopped table");
 });
 
 test("business_search: a scalar too long for the budget does not drop the short ones after it", async () => {
@@ -465,4 +472,14 @@ test("business_search: a scalar array with no visible values is not shown", asyn
   const text = await render({ records: [{ title: "s", facts: { form: "4", items: [null, "", "   "], codes: ["M", " ", "S"] } }] });
   assert.ok(!/^items/m.test(text), text);
   assert.match(text, /^codes: M; S$/m);
+});
+
+test("business_search: a blank row wider than the column cap is still blank", async () => {
+  const text = await render({ records: [{ title: "w", facts: { table: { caption: "W", rows: [Array(20).fill("")] } } }] });
+  assert.ok(!/^table: W/m.test(text), text);
+});
+
+test("business_search: line breaks in a table caption or units stay on the heading line", async () => {
+  const text = await render({ records: [{ title: "c", facts: { table: { caption: "STATEMENTS\n\nOF OPERATIONS", units: "(in\nmillions)", rows: [["A", "1"]] } } }] });
+  assert.match(text, /^table: STATEMENTS OF OPERATIONS \(\(in millions\)\)$/m);
 });

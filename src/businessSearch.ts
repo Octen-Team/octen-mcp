@@ -57,9 +57,8 @@ keywords: company, business, SEC filing, 10-K, 10-Q, 8-K, Form 4, insider tradin
         description:
           "The company and person cards. On by default — omit to use the " +
           "server default, or disable to leave them out (filings are set " +
-          "separately in `records`). The domain, " +
-          "time and language filters apply to the ranked results only, never " +
-          "to the cards.",
+          "separately in `records`). The domain, time and language filters " +
+          "never apply to the cards.",
         properties: {
           enable: { type: "boolean", default: true, description: "Whether to return entity cards." },
           count: {
@@ -342,6 +341,7 @@ const FACT_TEXT_MAX = 300;
 const FACTS_MAX = 4000;
 const CAPTION_MAX = 200;
 const CELL_MAX = 80;
+const TABLE_COLS_SHOWN = 12;
 
 /** `flatten` with every array, however deep, capped at FACT_ITEMS_SHOWN and counted. */
 function flattenFacts(v: unknown): string {
@@ -374,14 +374,17 @@ function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {
 // Clipped per cell, never per line, so no column silently disappears; pipes and
 // line breaks inside a cell are escaped so they cannot read as structure.
 function cell(x: unknown): string {
-  return clip(flattenFacts(x).replace(/\s+/g, " ").trim().replace(/\|/g, "\\|"), CELL_MAX);
+  return clip(flattenFacts(x).replace(/\s+/g, " ").trim().replace(/[\\|]/g, "\\$&"), CELL_MAX);
 }
 
-function cells(row: unknown): string {
+/** The label column plus at most TABLE_COLS_SHOWN value columns, the same cut for header and rows. */
+function cells(row: unknown, dropEmptyLabel = false): string {
   if (!Array.isArray(row)) return cell(row);
-  const c = row.map(cell);
+  const c = row.slice(0, TABLE_COLS_SHOWN + 1).map(cell);
   while (c.length && !c[c.length - 1]) c.pop();
-  return c.join(" | ");
+  if (dropEmptyLabel && c.length && !c[0]) c.shift();
+  const extra = row.length - 1 - TABLE_COLS_SHOWN;
+  return `${c.join(" | ")}${extra > 0 ? ` (+${extra} more columns)` : ""}`;
 }
 
 function formatTable(key: string, t: any): string[] {
@@ -397,8 +400,7 @@ function formatTable(key: string, t: any): string[] {
   const caption = typeof t.caption === "string" ? clip(t.caption, CAPTION_MAX) : "";
   const out = [`${key}: ${caption}${meta.length ? `${caption ? " " : ""}(${meta.join("; ")})` : ""}`];
   if (Array.isArray(t.header) && t.header.some((h: unknown) => flattenFacts(h).trim())) {
-    const h = t.header.map(cell);
-    out.push(`  columns: ${h[0] ? h.join(" | ") : h.slice(1).join(" | ")}`);
+    out.push(`  columns: ${cells(t.header, true)}`);
   }
   out.push(...t.rows.slice(0, TABLE_ROWS_SHOWN).map((r: unknown) => `  ${cells(r)}`));
   if (t.rows.length > TABLE_ROWS_SHOWN) out.push(`  (+${t.rows.length - TABLE_ROWS_SHOWN} more rows)`);

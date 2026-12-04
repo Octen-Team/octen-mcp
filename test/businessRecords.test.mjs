@@ -225,3 +225,25 @@ test("business_search: nested arrays inside facts are capped with a count too", 
   assert.match(text, /footnotes=F0; F1; F2; F3; F4; F5; F6; F7; F8; F9; \(\+5 more\)/);
   assert.ok(!text.includes("F10"));
 });
+
+// ---- re-review findings on 0619180 ------------------------------------------
+
+test("business_search: a very wide table keeps its first columns in both header and rows", async () => {
+  const header = ["", ...Array.from({ length: 60 }, (_, i) => `${"Label ".repeat(12)}${i + 1}`)];
+  const row = ["Revenue", ...header.slice(1).map((_, i) => String(i + 1))];
+  const text = await render({ records: [{ title: "wide", facts: { table: { caption: "T", header, rows: [row] } } }] });
+  assert.ok(!text.includes("facts truncated"), "the table fits the budget once columns are capped");
+  assert.match(text, /^ {2}columns: .*Label 12 \(\+48 more columns\)$/m);
+  assert.match(text, /^ {2}Revenue \| 1 \| 2 \| 3 \| 4 \| 5 \| 6 \| 7 \| 8 \| 9 \| 10 \| 11 \| 12 \(\+48 more columns\)$/m);
+});
+
+test("business_search: a backslash before a pipe in a cell stays escaped", async () => {
+  const text = await render({ records: [{ title: "bs", facts: { table: { rows: [["a\\|b"]] } } }] });
+  assert.match(text, /^ {2}a\\\\\\\|b$/m);
+});
+
+test("business_search: the entities option does not say time filters skip records", () => {
+  const d = businessSearchTool.inputSchema.properties.entities.description;
+  assert.ok(!/ranked results only/.test(d), d);
+  assert.match(d, /never apply to the cards/);
+});

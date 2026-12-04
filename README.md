@@ -564,8 +564,7 @@ default (on, 2 storylines, 5 supporting articles each).
 | `records` | object |  | `enable`, `count` 1–20, `sources` (`edgar`) |  |
 | `timeout` | integer |  | 1–60 |  |
 
-The domain, time and language filters narrow the ranked results only — never
-the entity cards. Omit `entities` to take the API's default (on, 2 entities,
+The domain, time and language filters never apply to the entity cards. Omit `entities` to take the API's default (on, 2 entities,
 5 activities and 5 news items each).
 
 `records` are SEC filings from EDGAR, each with its parties and a `facts`

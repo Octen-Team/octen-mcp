@@ -50,8 +50,11 @@ try {
   });
   const qb = filings(q.text);
   check("10-Q: a table renders as columns and rows", !q.isError && qb.some((b) => /^table: /m.test(b) && /^ {2}columns: /m.test(b) && /^ {2}Total net sales \| /m.test(b)), q.text);
-  check("10-Q: every filing stays within the facts budget", qb.length > 0 && qb.every((b) => b.length < 5000),
-    qb.map((b) => `${b.split("\n")[0]} ${b.length}`).join("\n"));
+  // The facts part alone: from the Facts line to the end, the truncation note allowed on top.
+  const factsLen = (b) => { const i = b.indexOf("**Facts:**"); return i < 0 ? 0 : b.length - i; };
+  const NOTE = "\n(facts truncated at 4000 characters; the full filing is at the URL above)".length;
+  check("10-Q: every filing's facts stay within the 4,000-character budget", qb.length > 0 && qb.every((b) => factsLen(b) <= 4000 + NOTE),
+    qb.map((b) => `${b.split("\n")[0]} facts=${factsLen(b)}`).join("\n"));
 
   const fc = await call(port, {
     query: "Apple insider Form 4 sales", count: 1, entities: { enable: false },
@@ -66,10 +69,11 @@ try {
 
   // Records are filtered by filing date, whatever time_basis says.
   const since = Date.now() - 32 * 24 * 3600 * 1000;
+  const until = Date.now() + 24 * 3600 * 1000;
   const recent = await call(port, { query: "Apple insider Form 4 sales", count: 1, entities: { enable: false }, records: { count: 5 }, time_range: "month" });
-  const dates = [...recent.text.matchAll(/\*\*Filed:\*\* (\S+)/g)].map((m) => Date.parse(m[1]));
-  check("time_range=month: every filing was filed in the last month",
-    !recent.isError && dates.length > 0 && dates.every((d) => d >= since), recent.text.match(/\*\*Filed:\*\* \S+/g));
+  const dates = filings(recent.text).map((b) => Date.parse((b.match(/^\*\*Filed:\*\* (\S+)$/m) ?? [])[1]));
+  check("time_range=month: every filing has a filing date in the last month",
+    !recent.isError && dates.length > 0 && dates.every((d) => d >= since && d <= until), recent.text.match(/\*\*Filed:\*\* \S+/g));
 } finally {
   srv.stop();
 }

@@ -335,3 +335,20 @@ test("business_search: one oversized fact line does not take the lines after it"
   assert.match(text, /shares=199038, price=331\.44/);
   assert.match(text, /\(facts truncated at 4000 characters; the full filing is at the URL above\)/);
 });
+
+// ---- pre-PR follow-ups -------------------------------------------------------
+
+test("business_search: a skipped fact line leaves a marker where it was", async () => {
+  const big = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`n${i}`, "q".repeat(110)]));
+  const text = await render({
+    records: [{ title: "skip", facts: { transactions: [{ ...big }, { shares: 199038 }] } }],
+  });
+  assert.match(text, /^transactions \(2\):\n {2}- \(omitted: too long for the facts budget\)\n {2}- shares=199038$/m);
+});
+
+test("business_search: a filing's parties are capped with a count", async () => {
+  const entities = Array.from({ length: 15 }, (_, i) => ({ type: "person", role: "filer", name: `Person ${i}` }));
+  const text = await render({ records: [{ title: "many", entities, facts: { form: "4" } }] });
+  assert.match(text, /\*\*Parties:\*\* Person 0 \(person, filer\);.*Person 9 \(person, filer\); \(\+5 more\)$/m);
+  assert.ok(!text.includes("Person 10"));
+});

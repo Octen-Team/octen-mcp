@@ -461,9 +461,18 @@ function formatFacts(facts: unknown): string[] {
     head = next;
   }
   if (head) { out.push(head); used = head.length; }
+  const OMITTED = "  - (omitted: too long for the facts budget)";
   for (const line of rest) {
     // Skip a line that does not fit and keep going: a shorter one after it may still fit.
-    if (used + line.length + 1 > FACTS_MAX) { truncated = true; continue; }
+    // A skipped list item leaves a marker, so the count in its heading still adds up.
+    if (used + line.length + 1 > FACTS_MAX) {
+      truncated = true;
+      if (line.startsWith("  - ") && used + OMITTED.length + 1 <= FACTS_MAX) {
+        out.push(OMITTED);
+        used += OMITTED.length + 1;
+      }
+      continue;
+    }
     out.push(line);
     used += line.length + 1;
   }
@@ -473,11 +482,11 @@ function formatFacts(facts: unknown): string[] {
 
 /** A party to a filing: `Apple Inc. (company, issuer; sec_cik=…, stock_ticker=…)`. */
 function formatParty(p: any): string {
-  if (typeof p !== "object" || p == null) return flatten(p);
+  if (typeof p !== "object" || p == null) return flattenFacts(p, true);
   const tags = [p.type, p.role].filter((x) => typeof x === "string" && x).join(", ");
-  const ids = flatten(p.identifiers);
+  const ids = flattenFacts(p.identifiers, true);
   const paren = [tags, ids].filter(Boolean).join("; ");
-  return `${p.name || "(unnamed)"}${paren ? ` (${paren})` : ""}`;
+  return `${typeof p.name === "string" && p.name ? clip(p.name, LEAF_MAX) : "(unnamed)"}${paren ? ` (${paren})` : ""}`;
 }
 
 /** One SEC filing. Not a duplicate of a ranked result: records are a separate retrieval. */
@@ -487,8 +496,11 @@ function formatRecord(r: any, idx: number, total: number): string {
   if (r?.time_published) lines.push(`**Filed:** ${r.time_published}`);
   if (r?.source) lines.push(`**Source:** ${r.source}`);
   const parties = Array.isArray(r?.entities)
-    ? r.entities.map(formatParty).filter(Boolean).join("; ")
-    : flatten(r?.entities);
+    ? [
+      ...r.entities.slice(0, FACT_ITEMS_SHOWN).map(formatParty).filter(Boolean),
+      ...(r.entities.length > FACT_ITEMS_SHOWN ? [`(+${r.entities.length - FACT_ITEMS_SHOWN} more)`] : []),
+    ].join("; ")
+    : flattenFacts(r?.entities, true);
   if (parties) lines.push(`**Parties:** ${parties}`);
   lines.push(...formatFacts(r?.facts));
   if (typeof r?.highlight === "string" && r.highlight) lines.push(`\n### Highlight\n${r.highlight}`);

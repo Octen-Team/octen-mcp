@@ -318,3 +318,11 @@ test("business_search: array-shaped facts go through the same 4,000-character bu
   assert.match(text, /\(facts truncated at 4000 characters; the full filing is at the URL above\)/);
   assert.ok(text.length < 4300, `rendered ${text.length} characters`);
 });
+
+test("business_search: shortened column headers keep the dates that tell them apart", async () => {
+  const long = (y) => `Three Months Ended ${"(As Adjusted, Unaudited, Excluding Discontinued Operations) ".repeat(2)}June 27, ${y}`;
+  const text = await render({ records: [{ title: "h", facts: { table: { header: ["", long(2026), long(2025)], rows: [["Net sales", "1", "2"]] } } }] });
+  const line = text.split("\n").find((l) => l.startsWith("  columns: "));
+  assert.match(line, /June 27, 2026 \| .*June 27, 2025$/);
+  assert.match(line, /^ {2}columns: Three Months Ended/);
+});

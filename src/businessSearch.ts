@@ -378,18 +378,21 @@ function isTable(v: unknown): v is { rows: unknown[]; [k: string]: unknown } {
 
 // Clipped per cell, never per line, so no column silently disappears; pipes and
 // line breaks inside a cell are escaped so they cannot read as structure.
-function cell(x: unknown): string {
+function cell(x: unknown, keepEnd = false): string {
   const one = (t: string) => t.replace(/\s+/g, " ").trim();
-  const text = typeof x === "string" ? clip(one(x), CELL_MAX) : one(flattenFacts(x, true));
+  // Column headers often differ only in their trailing date, so they lose their middle instead.
+  const short = (t: string) => t.length <= CELL_MAX || !keepEnd ? clip(t, CELL_MAX)
+    : `${t.slice(0, CELL_MAX / 2)}…${t.slice(t.length - (CELL_MAX / 2 - 1))}`;
+  const text = typeof x === "string" ? short(one(x)) : one(flattenFacts(x, true));
   return text.replace(/[\\|]/g, "\\$&");
 }
 
 /** The label column plus at most TABLE_COLS_SHOWN value columns, the same cut for header and rows. */
-function cells(row: unknown, dropEmptyLabel = false): string {
-  if (!Array.isArray(row)) return cell(row);
-  const c = row.slice(0, TABLE_COLS_SHOWN + 1).map(cell);
+function cells(row: unknown, isHeader = false): string {
+  if (!Array.isArray(row)) return cell(row, isHeader);
+  const c = row.slice(0, TABLE_COLS_SHOWN + 1).map((x) => cell(x, isHeader));
   while (c.length && !c[c.length - 1]) c.pop();
-  if (dropEmptyLabel && c.length && !c[0]) c.shift();
+  if (isHeader && c.length && !c[0]) c.shift();
   const extra = row.length - 1 - TABLE_COLS_SHOWN;
   return `${c.join(" | ")}${extra > 0 ? ` (+${extra} more columns)` : ""}`;
 }

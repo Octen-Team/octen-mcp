@@ -74,13 +74,17 @@ try {
   const off = await call(port, { query: "Apple insider Form 4 sales", count: 1, entities: { enable: false }, records: { enable: false } });
   check("records.enable=false: no filings", !off.isError && !/## Filing /.test(off.text) && /## Result 1\/1/.test(off.text), off.text);
 
-  // Records are filtered by filing date, whatever time_basis says.
-  const since = Date.now() - 32 * 24 * 3600 * 1000;
-  const until = Date.now() + 24 * 3600 * 1000;
-  const recent = await call(port, { query: "Apple insider Form 4 sales", count: 1, entities: { enable: false }, records: { count: 5 }, time_range: "month" });
-  const dates = filings(recent.text).map((b) => Date.parse((b.match(/^\*\*Filed:\*\* (\S+)$/m) ?? [])[1]));
-  check("time_range=month: every filing has a filing date in the last month",
-    !recent.isError && dates.length > 0 && dates.every((d) => d >= since && d <= until), recent.text.match(/\*\*Filed:\*\* \S+/g));
+  // Records are filtered by filing date, whatever time_basis says. A fixed window that holds
+  // several known Apple Form 4 filings (2026-10-05, 10-08, 10-19), so an empty result is a regression.
+  const lo = Date.parse("2026-10-01T00:00:00Z");
+  const hi = Date.parse("2026-11-01T00:00:00Z");
+  const win = await call(port, {
+    query: "Apple insider Form 4 sales", count: 1, entities: { enable: false }, records: { count: 5 },
+    start_time: "2026-10-01T00:00:00Z", end_time: "2026-10-31T23:59:59Z",
+  });
+  const dates = filings(win.text).map((b) => Date.parse((b.match(/^\*\*Filed:\*\* (\S+)$/m) ?? [])[1]));
+  check("start_time/end_time: every filing has a filing date inside the window",
+    !win.isError && dates.length > 0 && dates.every((d) => d >= lo && d < hi), win.text.match(/\*\*Filed:\*\* \S+/g));
 } finally {
   srv.stop();
 }

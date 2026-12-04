@@ -495,3 +495,24 @@ test("business_search: an array whose first ten entries are empty still says mor
   const text = await render({ records: [{ title: "n", facts: { form: "4", transactions: [...Array(10).fill(null), { shares: 1 }] } }] });
   assert.match(text, /^transactions: \(\+1 more\)$/m);
 });
+
+// ---- full-branch review on d47456d -------------------------------------------
+
+test("business_search: a row whose only values sit past the column cap is not dropped silently", async () => {
+  const row = ["", ...Array(12).fill(""), "42"];
+  const text = await render({ records: [{ title: "w", facts: { table: { caption: "W", rows: [row] } } }] });
+  assert.match(text, /^table: W\n {2}\(\+1 more columns\)$/m);
+});
+
+test("business_search: a cut table row starting with '- ' is counted, not marked as a list item", async () => {
+  let hit = false;
+  for (let pad = 3000; pad <= 3990 && !hit; pad += 2) {
+    const rows = [["A", "1"], ["- Long", ...Array.from({ length: 12 }, () => "9".repeat(70))]];
+    const text = await render({ records: [{ title: "t", facts: { ...filler(pad), table: { caption: "T", rows } } }] });
+    if (/^ {2}A \| 1$/m.test(text) && /\(\+1 more rows\)/.test(text)) {
+      hit = true;
+      assert.ok(!/omitted: too long/.test(text), text.slice(-300));
+    }
+  }
+  assert.ok(hit, "the sweep must reach a cut table");
+});

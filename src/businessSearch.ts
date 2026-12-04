@@ -396,9 +396,11 @@ function cells(row: unknown, isHeader = false): string {
   const c = row.slice(0, TABLE_COLS_SHOWN + 1).map((x) => cell(x, isHeader));
   while (c.length && !c[c.length - 1]) c.pop();
   if (isHeader && c.length && !c[0]) c.shift();
-  if (!c.some(Boolean)) return "";
   const extra = row.length - 1 - TABLE_COLS_SHOWN;
-  return `${c.join(" | ")}${extra > 0 ? ` (+${extra} more columns)` : ""}`;
+  // Blank only if the whole row is; values past the column cap still count as content.
+  if (!c.some(Boolean) && !(extra > 0 && row.slice(TABLE_COLS_SHOWN + 1).some((x) => cell(x)))) return "";
+  const more = extra > 0 ? `(+${extra} more columns)` : "";
+  return c.length ? `${c.join(" | ")}${more && ` ${more}`}` : more;
 }
 
 /** `head` lines (caption, columns) come first; the budget never shows a row without them. */
@@ -517,7 +519,7 @@ function formatFacts(facts: unknown): string[] {
     body.forEach((line, i) => {
       if (keep[i]) put(line);
       // A skipped list item leaves a marker, so the count in its heading still adds up.
-      else if (line.startsWith("  - ") && room >= OMITTED.length + 1) { put(OMITTED); room -= OMITTED.length + 1; }
+      else if (g.rows === undefined && line.startsWith("  - ") && room >= OMITTED.length + 1) { put(OMITTED); room -= OMITTED.length + 1; }
     });
     if (g.rows !== undefined) {
       const shownRows = keep.filter(Boolean).length;

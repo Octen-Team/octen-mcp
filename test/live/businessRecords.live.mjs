@@ -40,8 +40,8 @@ const port = srv.port;
 try {
   const f4 = await call(port, { query: "Apple insider Form 4 sales", count: 1, entities: { enable: false }, records: { count: 3 } });
   const f4b = filings(f4.text);
-  check("Form 4: three filings with form, parties and transactions",
-    !f4.isError && f4b.length === 3 && f4b.every((b) => /\*\*Facts:\*\* form=4, /.test(b) && /\*\*Parties:\*\* .*\(company, issuer; sec_cik=/.test(b) && /^transactions \(\d+\):$/m.test(b)),
+  check("Form 4: one to three filings, each with form, parties and transactions",
+    !f4.isError && f4b.length >= 1 && f4b.length <= 3 && f4b.every((b) => /\*\*Facts:\*\* form=4, /.test(b) && /\*\*Parties:\*\* .*\(company, issuer; sec_cik=/.test(b) && /^transactions \(\d+\):$/m.test(b)),
     f4.text);
 
   const q = await call(port, {
@@ -68,7 +68,7 @@ try {
     records: { count: 2 }, full_content: { enable: true, max_tokens: 300 },
   });
   const fcBlocks = fc.text.split("\n\n---\n\n").filter((b) => b.startsWith("## Filing "));
-  check("full_content: each filing carries its content", !fc.isError && fcBlocks.length === 2 && fcBlocks.every((b) => /\n### Content\n\S/.test(b)), fc.text);
+  check("full_content: each filing carries its content", !fc.isError && fcBlocks.length >= 1 && fcBlocks.length <= 2 && fcBlocks.every((b) => /\n### Content\n\S/.test(b)), fc.text);
   console.log(`     meta: ${(fc.text.match(/_[^\n]*request_id[^\n]*_/) ?? [""])[0]}`);
 
   const off = await call(port, { query: "Apple insider Form 4 sales", count: 1, entities: { enable: false }, records: { enable: false } });

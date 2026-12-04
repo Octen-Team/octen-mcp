@@ -461,8 +461,9 @@ function formatFacts(facts: unknown): string[] {
     head = next;
   }
   if (head) { out.push(head); used = head.length; }
-  for (const line of truncated ? [] : rest) {
-    if (used + line.length + 1 > FACTS_MAX) { truncated = true; break; }
+  for (const line of rest) {
+    // Skip a line that does not fit and keep going: a shorter one after it may still fit.
+    if (used + line.length + 1 > FACTS_MAX) { truncated = true; continue; }
     out.push(line);
     used += line.length + 1;
   }

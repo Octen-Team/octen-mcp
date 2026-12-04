@@ -326,3 +326,12 @@ test("business_search: shortened column headers keep the dates that tell them ap
   assert.match(line, /June 27, 2026 \| .*June 27, 2025$/);
   assert.match(line, /^ {2}columns: Three Months Ended/);
 });
+
+test("business_search: one oversized fact line does not take the lines after it", async () => {
+  const big = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`n${i}`, "q".repeat(110)]));
+  const text = await render({
+    records: [{ title: "skip", facts: { form: "4", transactions: [{ ...big }, { shares: 199038, price: 331.44 }] } }],
+  });
+  assert.match(text, /shares=199038, price=331\.44/);
+  assert.match(text, /\(facts truncated at 4000 characters; the full filing is at the URL above\)/);
+});

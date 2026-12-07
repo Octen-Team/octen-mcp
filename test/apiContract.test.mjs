@@ -27,6 +27,7 @@ const { designSearchTool } = await import("../dist/designSearch.js");
 const { extractTool } = await import("../dist/extract.js");
 const { imageSearchTool } = await import("../dist/imageSearch.js");
 const { videoSearchTool } = await import("../dist/videoSearch.js");
+const { validateArgs } = await import("../dist/validate.js");
 
 /** docs.octen.ai/api-reference — verified 2026-08-31. */
 const DOCUMENTED = {
@@ -87,7 +88,6 @@ const DOCUMENTED = {
       "longitude": { minimum: -180, maximum: 180 },
       "radius": { minimum: 1, maximum: 50000 },
       "places.count": { minimum: 1, maximum: 20 },
-      "places.max_reviews": { minimum: 0, maximum: 5 },
       "web_search.count": { minimum: 1, maximum: 100 },
       "web_search.include_domains": { maxItems: 1200, itemMaxLength: 60 },
       "web_search.exclude_domains": { maxItems: 1200, itemMaxLength: 60 },
@@ -307,6 +307,7 @@ const DOCUMENTED_PARAMS = {
                    "start_time", "end_time", "language", "highlight", "full_content",
                    "format", "safesearch", "include_images"],
   design_search: ["query", "images", "web_search"],
+  place_search: ["query", "places", "web_search", "user_location", "latitude", "longitude", "radius"],
 };
 
 /** The tools DOCUMENTED_PARAMS is checked against, by the same names. */
@@ -316,6 +317,7 @@ const TOOLS_BY_NAME = {
   extract: extractTool,
   premier_search: premierSearchTool,
   design_search: designSearchTool,
+  place_search: placeSearchTool,
 };
 
 /**
@@ -384,6 +386,25 @@ test("design_search's two groups declare exactly what the reference documents", 
     ["enable", "max_tokens"]);
 });
 
+test("place_search's groups declare exactly what the reference documents", () => {
+  // `places.max_reviews` is accepted upstream but not documented, so it is not offered.
+  // Reference: docs.octen.ai/api-reference/place-search — verified 2026-12-07.
+  const groups = {
+    places: ["count"],
+    web_search: ["enable", "count", "highlight", "full_content", "include_domains",
+                 "exclude_domains", "language", "time_basis", "time_range",
+                 "start_time", "end_time"],
+    user_location: ["type", "city", "region", "country", "timezone"],
+  };
+  const props = placeSearchTool.inputSchema.properties;
+  for (const [group, documented] of Object.entries(groups)) {
+    assert.deepEqual(Object.keys(props[group].properties).sort(), [...documented].sort(),
+      `place_search.${group} drifted from the API reference`);
+  }
+  assert.match(validateArgs(placeSearchTool.inputSchema, { query: "q", places: { max_reviews: 2 } }) ?? "",
+    /Unknown parameter `places\.max_reviews`/);
+});
+
 test("time filtering is offered where documented and nowhere else", () => {
   // video-search documents time_range / start_time / end_time; image-search
   // does not. They were declared on both, and image_search really did send
@@ -449,4 +470,14 @@ test("monitor tool limits match the Monitor API reference", () => {
     for (const [k, v] of Object.entries(want)) assert.equal(s?.[k], v, `${tool.name} ${path} ${k}`);
   }
   assert.equal(mWrite.monitorCreateTool.inputSchema.properties.metadata.additionalProperties.maxLength, 512);
+});
+
+test("monitor_runs offers the documented run filters and not the retired one", () => {
+  // Reference: docs.octen.ai/api-reference/get-monitor-runs — verified 2026-12-07.
+  // `id` is the path parameter; the rest are the documented query parameters.
+  assert.deepEqual(Object.keys(mRead.monitorRunsTool.inputSchema.properties).sort(),
+    ["cursor", "id", "limit", "only_changed", "only_notified", "order_by", "status"]);
+  for (const f of ["only_changed", "only_notified"]) {
+    assert.equal(mRead.monitorRunsTool.inputSchema.properties[f].type, "boolean");
+  }
 });

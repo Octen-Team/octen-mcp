@@ -400,7 +400,7 @@ preview the user has seen.
 | Tool | What it does |
 |---|---|
 | `monitor_list`, `monitor_get` | List monitors, or show one with its settings and last run |
-| `monitor_runs`, `monitor_run` | A monitor's runs (counts, cost, skip and failure reasons), or one run with its items |
+| `monitor_runs`, `monitor_run` | A monitor's runs (counts, cost, skip and failure reasons; `only_changed` / `only_notified` narrow the list), or one run with its items |
 | `monitor_events` | What a monitor found: new results or page changes that met its condition |
 | `monitor_preview` | Shows what a create, change or delete would do and cost, changing nothing. Required before a delete (returns its `confirm_token`), optional otherwise |
 | `monitor_create` | Create a monitor; refused when one with the same topic, pages or name exists, unless `allow_duplicate`. The first run starts right away |

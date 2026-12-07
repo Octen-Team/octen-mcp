@@ -30,7 +30,8 @@ test("each read tool sends its method, path and query", async () => {
   const cases = [
     [m.handleMonitorList, { status: "active", limit: 5 }, "list", "/monitors", "status=active&limit=5"],
     [m.handleMonitorGet, { id: "mon_1" }, "get", "/monitors/mon_1", ""],
-    [m.handleMonitorRuns, { id: "mon_1", only_changes: true }, "list_runs", "/monitors/mon_1/runs", "only_changes=true"],
+    [m.handleMonitorRuns, { id: "mon_1", only_changed: true }, "list_runs", "/monitors/mon_1/runs", "only_changed=true"],
+    [m.handleMonitorRuns, { id: "mon_1", only_changed: true, only_notified: true }, "list_runs", "/monitors/mon_1/runs", "only_changed=true&only_notified=true"],
     [m.handleMonitorRun, { id: "mon_1", run_id: "run_2" }, "get_run", "/monitors/mon_1/runs/run_2", ""],
     [m.handleMonitorEvents, { id: "mon_1", limit: 20 }, "list_events", "/monitors/mon_1/events", "limit=20"],
   ];

@@ -49,7 +49,8 @@ export const monitorRunsTool = tool("monitor_runs", "List a monitor's runs",
     id,
     status: { type: "string", enum: ["queued", "processing", "completed", "skipped", "failed"] },
     order_by: orderBy,
-    only_changes: { type: "boolean", description: "Only runs that found changes." },
+    only_changed: { type: "boolean", description: "Only runs that detected changes or new results (items_changed > 0)." },
+    only_notified: { type: "boolean", description: "Only runs that met the notify condition and produced events (items_notified > 0). With only_changed, runs matching both." },
     limit: { type: "integer", minimum: 1, maximum: 100 },
     cursor,
   }, ["id"]);
@@ -86,8 +87,8 @@ export function handleMonitorGet(args: Record<string, any>, ctx?: HandlerContext
 }
 
 export function handleMonitorRuns(args: Record<string, any>, ctx?: HandlerContext): Promise<CallToolResult> {
-  const { status, order_by, only_changes, limit, cursor: c } = args;
-  return read(ctx, { path: `/monitors/${encodeId(args.id)}/runs`, query: { status, order_by, only_changes, limit, cursor: c } }, renderRuns);
+  const { status, order_by, only_changed, only_notified, limit, cursor: c } = args;
+  return read(ctx, { path: `/monitors/${encodeId(args.id)}/runs`, query: { status, order_by, only_changed, only_notified, limit, cursor: c } }, renderRuns);
 }
 
 export function handleMonitorRun(args: Record<string, any>, ctx?: HandlerContext): Promise<CallToolResult> {

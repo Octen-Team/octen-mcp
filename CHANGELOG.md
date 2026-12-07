@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] — 2026-12-07
+
+Tool parameters now match the published API reference exactly.
+
+### Breaking
+
+- **`place_search`: `places.max_reviews` is removed**, along with the review
+  excerpts it returned on each place card. The API reference does not document
+  the parameter. Calls that still pass it are refused with "Unknown parameter
+  `places.max_reviews`" and the list of accepted fields. Cards still show the
+  rating and review count when the API returns them.
+- **`monitor_runs`: `only_changes` is replaced by `only_changed` and
+  `only_notified`.** `only_changed` returns runs that detected changes or new
+  results; `only_notified` returns runs that met the notify condition and
+  produced events. Set both to get runs matching both. Calls that still pass
+  `only_changes` are refused as an unknown parameter.
+
 ## [0.9.2] — 2026-12-04
 
 ### Added

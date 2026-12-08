@@ -1,0 +1,201 @@
+/**
+ * search_agent and search_agent_result: bounded polling, rendering, and the
+ * exits that must keep the task_id so a model never resubmits a billed task.
+ * Task fixtures follow GET /v1/agent/{task_id} as served on 2026-12-08.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+
+process.env.OCTEN_API_KEY = process.env.OCTEN_API_KEY ?? "test-key";
+
+const agent = await import("../dist/searchAgent.js");
+const { _setFetchForTests } = await import("../dist/http.js");
+
+const TASK_ID = "agent-7f3c2a9e4b1d4c6f8a0e5b2d9c1f6a37";
+
+function task(over = {}) {
+  return {
+    request_id: "20261208063615589IJY86BB7C4",
+    task_id: TASK_ID,
+    tier: "low",
+    status: "succeeded",
+    previous_task_id: null,
+    stop_reason: "schema_satisfied",
+    choices: [{ message: { role: "assistant", content: "Answer text [^1]", annotations: [] } }],
+    created_at: 1796710090,
+    completed_at: 1796710108,
+    meta: { latency: 17598, billed_tier: "low", cost: 0.05 },
+    ...over,
+  };
+}
+const running = (status = "running") =>
+  ({ request_id: "r", task_id: TASK_ID, tier: "medium", status, created_at: 1796710090 });
+const envelope = (code, msg) => ({ code, msg, request_id: "20261208000000000ABCDEFGHIJ" });
+const cite = (url, title, s, e) => ({ type: "url_citation", url_citation: { url, title, start_index: s, end_index: e } });
+
+/** A scripted reply: [status, body] or an Error to throw, or { status, bodyError }. */
+function reply(r) {
+  if (r instanceof Error) throw r;
+  if (r.bodyError) return { status: r.status, headers: new Headers(), json: async () => { throw r.bodyError; } };
+  const [status, body] = r;
+  return { status, headers: new Headers(), json: async () => body };
+}
+
+/** Route by method: POST replies and GET replies are separate scripts; the last entry repeats. */
+function scriptAgent({ post = [], get = [] } = {}) {
+  const calls = [];
+  const idx = { POST: 0, GET: 0 };
+  _setFetchForTests(async (url, init) => {
+    const method = init.method ?? "GET";
+    calls.push({ method, url: String(url), body: init.body ? JSON.parse(init.body) : undefined });
+    const list = method === "POST" ? post : get;
+    return reply(list[Math.min(idx[method]++, list.length - 1)]);
+  });
+  return {
+    calls,
+    posts: () => calls.filter((c) => c.method === "POST"),
+    gets: () => calls.filter((c) => c.method === "GET"),
+  };
+}
+
+const textOf = (r) => r.content.map((c) => c.text).join("\n");
+
+test.beforeEach(() => agent._setAgentTimingForTests({ windowMs: 200, firstPollMs: 10, intervalMs: 20 }));
+
+// ---- search_agent_result ------------------------------------------------
+
+test("a finished task returns on the first GET without waiting", async () => {
+  const s = scriptAgent({ get: [[200, task()]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.equal(s.gets().length, 1);
+  assert.ok(s.gets()[0].url.endsWith(`/v1/agent/${TASK_ID}`));
+  assert.ok(!out.isError);
+  assert.match(textOf(out), /Answer text \[\^1\]/);
+  assert.match(textOf(out), /Status: succeeded · tier low \(billed low, \$0\.05\) · task_id agent-7f3c/);
+  assert.match(textOf(out), /previous_task_id/);
+});
+
+test("citations render in annotation order for non-ASCII content", async () => {
+  const content = "2026 年诺贝尔奖授予了三位科学家[^1]，表彰其光遗传学研究[^2]。";
+  scriptAgent({ get: [[200, task({ choices: [{ message: { role: "assistant", content,
+    annotations: [cite("https://a.example/1", "First", 15, 19), cite("https://b.example/2", "Second", 28, 32)] } }] })]] });
+  const text = textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID }));
+  assert.ok(text.includes(content), "the answer was rewritten");
+  const sources = text.slice(text.indexOf("Sources:"));
+  assert.match(sources, /\[1\] First — https:\/\/a\.example\/1\n\[2\] Second — https:\/\/b\.example\/2/);
+});
+
+test("duplicate citation URLs are listed once", async () => {
+  scriptAgent({ get: [[200, task({ choices: [{ message: { role: "assistant", content: "x[^1] y[^1] z[^2] w[^1]",
+    annotations: [cite("https://a.example", "A", 1, 5), cite("https://a.example", "A", 7, 11),
+      cite("https://b.example", "B", 13, 17), cite("https://a.example", "A", 19, 23)] } }] })]] });
+  const text = textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID }));
+  const lines = text.slice(text.indexOf("Sources:")).split("\n").filter((l) => /^\[\d+\]/.test(l));
+  assert.deepEqual(lines, ["[1] A — https://a.example", "[2] B — https://b.example"]);
+});
+
+test("json_schema content is the first block on its own", async () => {
+  const json = '{"laureates":[{"name":"A"}]}';
+  const out = await (scriptAgent({ get: [[200, task({ choices: [{ message: { role: "assistant", content: json,
+    annotations: [cite("https://a.example", "A", 0, 0)] } }] })]] }), agent.handleSearchAgentResult({ task_id: TASK_ID }));
+  assert.equal(out.content[0].text, json);
+  assert.match(out.content[1].text, /Status: succeeded/);
+  assert.match(out.content[1].text, /https:\/\/a\.example/);
+});
+
+test("budget_reached adds the incomplete note", async () => {
+  scriptAgent({ get: [[200, task({ stop_reason: "budget_reached" })]] });
+  assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /may be incomplete/);
+});
+
+test("failed is an error and says it is not billed", async () => {
+  scriptAgent({ get: [[200, task({ status: "failed", stop_reason: "error", choices: undefined,
+    error: { code: "AGENT_TIMEOUT", message: "The task timed out." }, meta: undefined })]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /Failed \(AGENT_TIMEOUT\): The task timed out\. · task_id agent-7f3c.* · Failed tasks are not billed\./);
+});
+
+test("cancelled shows the billed amount when present", async () => {
+  scriptAgent({ get: [[200, task({ status: "cancelled", stop_reason: "cancelled", choices: undefined,
+    meta: { billed_tier: "medium", cost: 0.2 } })]] });
+  assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /Cancelled · task_id agent-7f3c\w+ · billed \$0\.2/);
+});
+
+test("still running after the window returns the task_id without error", async () => {
+  scriptAgent({ get: [[200, running()]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.ok(!out.isError);
+  assert.match(textOf(out), /Still running \(status running\) after \d+s · tier medium · task_id agent-7f3c/);
+  assert.match(textOf(out), /Call search_agent_result with this task_id/);
+});
+
+test("GET 429 and 5xx keep polling", async () => {
+  const s = scriptAgent({ get: [[429, envelope(429, "Exceeding the rate limit.")], [502, { error: "bad gateway" }], [200, task()]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.ok(!out.isError);
+  assert.equal(s.gets().length, 3);
+  assert.match(textOf(out), /Answer text/);
+});
+
+test("a last GET error at the window end is reported as still running", async () => {
+  scriptAgent({ get: [[500, envelope(500, "Internal error")]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.ok(!out.isError, "a transient error at the window end must not read as a failure");
+  assert.match(textOf(out), /task_id agent-7f3c/);
+  assert.match(textOf(out), /Internal error/);
+});
+
+test("GET 401 stops at once and keeps the task_id", async () => {
+  const s = scriptAgent({ get: [[401, envelope(401, "Invalid API key.")], [200, task()]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.equal(s.gets().length, 1);
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /task_id agent-7f3c/);
+});
+
+test("404 says the task does not exist or has expired", async () => {
+  scriptAgent({ get: [[404, envelope(404, "Task not found or expired.")]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /does not exist or has expired/);
+});
+
+test("invalid task_ids are refused without a request", async () => {
+  for (const task_id of [".", "..", "x/events"]) {
+    const s = scriptAgent({ get: [[200, task()]] });
+    const out = await agent.handleSearchAgentResult({ task_id });
+    assert.equal(out.isError, true, task_id);
+    assert.equal(s.calls.length, 0, `${task_id} reached the API`);
+  }
+});
+
+test("an aborted signal stops polling and sends no further GET", async () => {
+  const ac = new AbortController();
+  let n = 0;
+  _setFetchForTests(async () => {
+    n++;
+    if (n === 1) setTimeout(() => ac.abort(), 1);
+    return reply([200, running()]);
+  });
+  await agent.handleSearchAgentResult({ task_id: TASK_ID }, { apiKey: "k", signal: ac.signal });
+  const after = n;
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(after, 1, "polled again after the client gave up");
+  assert.equal(n, 1);
+});
+
+test("progress is sent per poll only when sendProgress is present, and a throwing sender does not fail the call", async () => {
+  scriptAgent({ get: [[200, running()], [200, running()], [200, task()]] });
+  const sent = [];
+  await agent.handleSearchAgentResult({ task_id: TASK_ID },
+    { apiKey: "k", sendProgress: async (p, m) => { sent.push([p, m]); } });
+  assert.ok(sent.length >= 1);
+  assert.match(sent[0][1], /running/);
+
+  scriptAgent({ get: [[200, running()], [200, task()]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID },
+    { apiKey: "k", sendProgress: async () => { throw new Error("No connection established"); } });
+  assert.ok(!out.isError);
+  assert.match(textOf(out), /Answer text/);
+});

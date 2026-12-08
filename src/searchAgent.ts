@@ -98,7 +98,7 @@ export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: 
     // A torn body after the POST says nothing about whether the task exists.
     return errorResult(`${bodyReadFailure(LABEL, resp, e)}. ${MAYBE_CREATED}`);
   }
-  if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string") {
+  if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string" && validTaskId(data.task_id)) {
     const t = data.tier ?? tier;
     return { content: [{ type: "text", text: [
       `Submitted · tier ${t} · task_id ${data.task_id}`,
@@ -143,7 +143,7 @@ export async function handleSearchAgentResult(rawArgs: Record<string, unknown>, 
   }
   const apiKey = ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
   if (!apiKey) return errorResult(missingKeyMessage(ctx));
-  return waitForTask(taskId, { ...ctx, apiKey }, apiKey, Date.now());
+  return waitForTask(taskId, { ...ctx, apiKey }, apiKey, performance.now());
 }
 
 /** `.` and `..` survive encoding and would resolve to another route; `/` would reach a sub-path. */
@@ -154,7 +154,7 @@ function validTaskId(id: string): boolean {
 type Fetched =
   | { kind: "task"; task: any }
   | { kind: "transient"; text: string }
-  | { kind: "fatal"; text: string; status: number };
+  | { kind: "fatal"; text: string; status: number; enveloped: boolean };
 
 async function fetchTask(taskId: string, ctx: HandlerContext, apiKey: string, remainingMs: number): Promise<Fetched> {
   let resp: Response;
@@ -162,7 +162,7 @@ async function fetchTask(taskId: string, ctx: HandlerContext, apiKey: string, re
     resp = await requestJson({
       apiKey, forward: ctx.forward, signal: ctx.signal,
       method: "GET", path: `/v1/agent/${encodeId(taskId)}`, label: LABEL,
-      timeoutSec: Math.max(1, Math.ceil(remainingMs / 1000)), defaultTimeoutSec: 45, canRaiseTimeout: false,
+      timeoutSec: Math.floor(remainingMs / 100) / 10, defaultTimeoutSec: 45, canRaiseTimeout: false,
       retry: "read",
     });
   } catch (e) {
@@ -170,9 +170,9 @@ async function fetchTask(taskId: string, ctx: HandlerContext, apiKey: string, re
     return { kind: "transient", text: e.message };
   }
   // A 4xx other than 408/429 will not change on the next poll, enveloped or not.
-  const settled = (text: string): Fetched =>
+  const settled = (text: string, enveloped = false): Fetched =>
     resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429
-      ? { kind: "fatal", text, status: resp.status }
+      ? { kind: "fatal", text, status: resp.status, enveloped }
       : { kind: "transient", text };
   let data: any;
   try {
@@ -182,7 +182,7 @@ async function fetchTask(taskId: string, ctx: HandlerContext, apiKey: string, re
   }
   if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string") return { kind: "task", task: data };
   if (isOctenEnvelope(data) && typeof data.code === "number") {
-    return settled(`${LABEL}: code=${data.code} msg=${data.msg ?? "(no msg)"} request_id=${data.request_id}`);
+    return settled(`${LABEL}: code=${data.code} msg=${data.msg ?? "(no msg)"} request_id=${data.request_id}`, true);
   }
   return settled(nonEnvelopeFailure(LABEL, resp, data) ?? `${LABEL}: HTTP ${resp.status}`);
 }
@@ -210,33 +210,41 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
   let progress = c.sendProgress;
 
   while (!c.signal?.aborted) {
-    const remaining = closesAt - Date.now();
-    if (remaining <= 0) break;
+    // Each GET gets the time left, rounded down, so the last one cannot overrun the window.
+    const remaining = closesAt - performance.now();
+    if (remaining < 100) break;
     const got = await fetchTask(taskId, c, apiKey, remaining);
     if (c.signal?.aborted) break;
     if (got.kind === "task") {
       if (TERMINAL.has(got.task.status)) return renderTask(got.task);
       if (!PENDING.has(got.task.status)) {
-        return errorResult(`${LABEL}: Unexpected status ${JSON.stringify(got.task.status)} · task_id ${taskId}`);
+        return { content: [{ type: "text", text: [
+          `${LABEL}: Unexpected status ${JSON.stringify(got.task.status)} · task_id ${taskId}`,
+          "Call search_agent_result again later with this task_id.",
+          DO_NOT_RESUBMIT,
+        ].join("\n") }] };
       }
       status = got.task.status;
       tier = got.task.tier ?? tier;
       lastError = undefined;
     } else if (got.kind === "fatal") {
-      const hint = got.status === 404 ? " The task_id does not exist or has expired." : "";
-      return errorResult(`${got.text}${hint} · task_id ${taskId}`);
+      // Only Octen's own 404 means the task is gone; anything else may be a misrouted proxy.
+      if (got.enveloped && got.status === 404) {
+        return errorResult(`${got.text} The task_id does not exist or has expired. · task_id ${taskId}`);
+      }
+      return errorResult(`${got.text} · task_id ${taskId}\n${DO_NOT_RESUBMIT}`);
     } else {
       lastError = got.text;
     }
     if (progress) {
       // Not awaited: a stalled transport must not hold the poll past its window or abort.
-      const secs = Math.round((Date.now() - startedAt) / 1000);
+      const secs = Math.round((performance.now() - startedAt) / 1000);
       const send = progress;
       Promise.resolve().then(() => send(secs, `${status ?? "waiting"}, ${secs}s`)).catch(() => {
         progress = undefined; // the connection is gone; keep polling, stop reporting
       });
     }
-    if (Date.now() + timing.intervalMs >= closesAt) break;
+    if (performance.now() + timing.intervalMs >= closesAt) break;
     await sleep(timing.intervalMs, c.signal);
   }
   return stillRunning(taskId, startedAt, status, tier, lastError);
@@ -251,7 +259,7 @@ function remainingHint(tier: string | undefined): string {
 function stillRunning(
   taskId: string, startedAt: number, status: string | undefined, tier: string | undefined, lastError: string | undefined,
 ): CallToolResult {
-  const secs = Math.round((Date.now() - startedAt) / 1000);
+  const secs = Math.round((performance.now() - startedAt) / 1000);
   const lines = [
     status
       ? `Still running (status ${status}) after ${secs}s${tier ? ` · tier ${tier}` : ""} · task_id ${taskId}`
@@ -279,7 +287,7 @@ function renderTask(task: any): CallToolResult {
   const billed = task.meta?.billed_tier
     ? ` (billed ${task.meta.billed_tier}${cost !== undefined ? `, $${cost}` : ""})`
     : "";
-  const status = `Status: succeeded · tier ${task.tier}${billed} · task_id ${id}`;
+  const status = `Status: succeeded${task.tier ? ` · tier ${task.tier}${billed}` : ""} · task_id ${id}`;
   const sources = renderSources(message.annotations);
   const notes = [
     ...(task.stop_reason === "budget_reached" || task.stop_reason === "time_limit_reached"

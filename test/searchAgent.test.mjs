@@ -100,9 +100,11 @@ test("json_schema content is the first block on its own", async () => {
   assert.match(out.content[1].text, /https:\/\/a\.example/);
 });
 
-test("budget_reached adds the incomplete note", async () => {
-  scriptAgent({ get: [[200, task({ stop_reason: "budget_reached" })]] });
-  assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /may be incomplete/);
+test("budget_reached and time_limit_reached add the incomplete note", async () => {
+  for (const stop_reason of ["budget_reached", "time_limit_reached"]) {
+    scriptAgent({ get: [[200, task({ stop_reason })]] });
+    assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /may be incomplete/, stop_reason);
+  }
 });
 
 test("failed is an error and says it is not billed", async () => {
@@ -165,6 +167,9 @@ test("a permanent 4xx without an Octen envelope ends the wait at once", async ()
     assert.equal(out.isError, true, name);
     assert.match(textOf(out), re, name);
     assert.match(textOf(out), /task_id agent-7f3c/, name);
+    // Not an Octen answer, so nothing says the task is gone: a resubmit would bill again.
+    assert.doesNotMatch(textOf(out), /does not exist or has expired/, name);
+    assert.match(textOf(out), /Do not call search_agent again/, name);
   }
 });
 
@@ -249,12 +254,78 @@ test("408, a bare 429 and an enveloped 2xx without a task keep polling", async (
   }
 });
 
-test("a status the API does not document is reported, not polled", async () => {
-  const s = scriptAgent({ get: [[200, { ...running(), status: "expired" }], [200, task()]] });
+test("a status the API does not document is reported, not polled, and not read as a failure", async () => {
+  const s = scriptAgent({ get: [[200, { ...running(), status: "paused" }], [200, task()]] });
   const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
   assert.equal(s.gets().length, 1);
-  assert.equal(out.isError, true);
-  assert.match(textOf(out), /Unexpected status "expired" · task_id agent-7f3c/);
+  assert.ok(!out.isError);
+  assert.match(textOf(out), /Unexpected status "paused" · task_id agent-7f3c/);
+  assert.match(textOf(out), /Do not call search_agent again/);
+});
+
+test("the last GET is cut to the window, not rounded up past it", async () => {
+  agent._setAgentTimingForTests({ windowMs: 1500, intervalMs: 20 });
+  _setFetchForTests((url, init) => new Promise((_, reject) =>
+    init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true })));
+  const t0 = Date.now();
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.ok(Date.now() - t0 < 1600, `ran ${Date.now() - t0}ms past a 1500ms window`);
+  assert.ok(!out.isError);
+  assert.match(textOf(out), /^No result yet after \d+s · task_id agent-7f3c[\s\S]*Last check failed: .*timed out/);
+});
+
+/** A fetch that never answers on its own and rejects when its signal aborts, as undici does. */
+function hangingFetch(counter) {
+  return (url, init) => {
+    counter.n++;
+    return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
+  };
+}
+
+test("a cancel reaches a GET in flight and ends the call", async () => {
+  agent._setAgentTimingForTests({ windowMs: 5000, intervalMs: 20 });
+  const ac = new AbortController();
+  const c = { n: 0 };
+  _setFetchForTests(hangingFetch(c));
+  setTimeout(() => ac.abort(), 50);
+  const t0 = Date.now();
+  await agent.handleSearchAgentResult({ task_id: TASK_ID }, { apiKey: "k", signal: ac.signal });
+  assert.ok(Date.now() - t0 < 500, `the GET in flight ignored the cancel for ${Date.now() - t0}ms`);
+  assert.equal(c.n, 1);
+});
+
+test("a cancel cuts the wait between polls short", async () => {
+  agent._setAgentTimingForTests({ windowMs: 10_000, intervalMs: 5000 });
+  const ac = new AbortController();
+  scriptAgent({ get: [[200, running()]] });
+  setTimeout(() => ac.abort(), 50);
+  const t0 = Date.now();
+  await agent.handleSearchAgentResult({ task_id: TASK_ID }, { apiKey: "k", signal: ac.signal });
+  assert.ok(Date.now() - t0 < 500, `slept through the cancel for ${Date.now() - t0}ms`);
+});
+
+test("a cancel reaches the submit in flight", async () => {
+  const ac = new AbortController();
+  const c = { n: 0 };
+  _setFetchForTests(hangingFetch(c));
+  setTimeout(() => ac.abort(), 50);
+  const t0 = Date.now();
+  const out = await agent.handleSearchAgent({ query: "q" }, { apiKey: "k", signal: ac.signal });
+  assert.ok(Date.now() - t0 < 500, `the POST in flight ignored the cancel for ${Date.now() - t0}ms`);
+  assert.equal(c.n, 1, "retried a POST that may have created a task");
+  assert.match(textOf(out), MAYBE_CREATED);
+});
+
+test("an earlier failed check is dropped once a later one answers", async () => {
+  scriptAgent({ get: [[502, { error: "bad gateway" }], [200, running()]] });
+  const text = textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID }));
+  assert.match(text, /^Still running/);
+  assert.doesNotMatch(text, /Last check failed/);
+});
+
+test("a succeeded task without a tier does not print one", async () => {
+  scriptAgent({ get: [[200, task({ tier: undefined })]] });
+  assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /^Status: succeeded · task_id agent-7f3c/);
 });
 
 test("a succeeded task with no answer text says so", async () => {
@@ -338,6 +409,15 @@ test("previous_task_id 400 is relayed verbatim", async () => {
 
 // The hosted edge recycles connections about every 245s (probe 2026-12-08), so
 // the billed submit returns at once instead of holding the call open.
+test("a 2xx submit with an unusable task_id is treated as possibly created", async () => {
+  for (const id of ["", "  ", "a/b"]) {
+    scriptAgent({ post: [[200, { ...QUEUED, task_id: id }]] });
+    const out = await agent.handleSearchAgent({ query: "q" });
+    assert.equal(out.isError, true, JSON.stringify(id));
+    assert.match(textOf(out), MAYBE_CREATED, JSON.stringify(id));
+  }
+});
+
 test("the submit line shows the tier the API resolved, with its wait hint", async () => {
   scriptAgent({ post: [[200, { ...QUEUED, tier: "high" }]] });
   const text = textOf(await agent.handleSearchAgent({ query: "q", tier: "auto" }));

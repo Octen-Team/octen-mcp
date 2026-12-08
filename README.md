@@ -403,11 +403,12 @@ JSON matching a schema you pass.
 | `search_agent_result` | Get the answer by `task_id`, waiting up to 45 seconds. Free |
 
 **Two calls per question.** `search_agent` returns as soon as the task is
-created, so a dropped connection cannot lose a task that is already billed. The
-agent then calls `search_agent_result`; if the task is still running after 45
-seconds, it gets the status back and calls again with the same `task_id`.
-Calling `search_agent` again for the same question starts, and bills, a new
-task.
+created, which keeps the billed call short. The agent then calls
+`search_agent_result`; if the task is still running after 45 seconds, it gets
+the status back and calls again with the same `task_id`. Reading is free and
+safe to retry. Calling `search_agent` again for the same question starts, and
+bills, a new task; if a submit fails without returning a `task_id`, the task may
+still have been created, so it is not retried automatically.
 
 **Tiers.** `low` (the default, about 20 seconds), `medium` (about 1–2 minutes)
 and `high` (several minutes, the deepest) are billed per task. `auto` is billed

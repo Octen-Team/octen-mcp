@@ -490,10 +490,10 @@ test("monitor_runs offers the documented run filters and not the retired one", (
   }
 });
 
-test("search_agent tier enum matches the reference, defaulting to low", () => {
+test("search_agent tier enum and default match the reference (default auto)", () => {
   const tier = searchAgentTool.inputSchema.properties.tier;
   assert.deepEqual([...tier.enum].sort(), ["auto", "high", "low", "medium"]);
-  assert.equal(tier.default, "low");
+  assert.equal(tier.default, "auto");
 });
 
 test("nested response_format schema passes validation", () => {

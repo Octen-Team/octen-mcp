@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Search Agent.** `search_agent` submits a question that needs several
   searches and page reads and returns its `task_id` right away;
   `search_agent_result` gets the cited answer (Markdown, or JSON matching a
-  schema), waiting up to 45 seconds per call. Tiers `low` (default), `medium`,
-  `high` and `auto`; follow-ups pass `previous_task_id`. Submitting is billed
+  schema), waiting up to 45 seconds per call. Tiers `auto` (default, as in the
+  API), `low`, `medium` and `high`; follow-ups pass `previous_task_id`. Submitting is billed
   per task; reading a task is free.
 - **`agent` tool group** for `?toolsets=` and `OCTEN_TOOLSETS`. Connections
   that name no group still get every tool.

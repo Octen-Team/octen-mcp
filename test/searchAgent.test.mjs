@@ -423,12 +423,14 @@ const QUEUED = { request_id: "20261016092031207H5RC2LJ9ZB", task_id: TASK_ID, ti
 const INFLIGHT_MSG = "Too many agent tasks in progress for this account. Wait for running tasks to finish before submitting more.";
 const MAYBE_CREATED = /may have been created and billed, but no task_id came back/;
 
-test("defaults to tier low and sends query as one user message", async () => {
+// The API's own default tier (docs.octen.ai/api-reference/post-search-agent).
+test("defaults to tier auto, as the API does, and sends query as one user message", async () => {
   const s = scriptAgent({ post: [[200, QUEUED]], get: [[200, task()]] });
   await agent.handleSearchAgent({ query: "Who won?" });
   assert.equal(s.posts().length, 1);
   assert.ok(s.posts()[0].url.endsWith("/v1/agent"));
-  assert.deepEqual(s.posts()[0].body, { messages: [{ role: "user", content: "Who won?" }], tier: "low" });
+  assert.deepEqual(s.posts()[0].body, { messages: [{ role: "user", content: "Who won?" }], tier: "auto" });
+  assert.equal(agent.searchAgentTool.inputSchema.properties.tier.default, "auto");
 });
 
 test("tier, response_format and previous_task_id pass through unchanged", async () => {

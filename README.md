@@ -412,10 +412,11 @@ safe to retry. Calling `search_agent` again for the same question starts, and
 bills, a new task; if a submit fails without returning a `task_id`, the task may
 still have been created, so it is not retried automatically.
 
-**Tiers.** `low` (the default, about 20 seconds), `medium` (about 1–2 minutes)
-and `high` (several minutes, the deepest) are billed per task. `auto` is billed
-by actual usage and can cost more than `high`. Submitting needs an account
-balance of at least $1, or $5 for `auto`.
+**Tiers.** `auto` (the default, as in the API) sets the depth for each question
+and is billed by actual usage, which can cost more than `high`. `low` (about 20
+seconds), `medium` (about 1–2 minutes) and `high` (several minutes, the deepest)
+are billed per task; pass one when the cost must be predictable. Submitting
+needs an account balance of at least $5 for `auto`, or $1 for a fixed tier.
 
 **Follow-ups.** Pass the `task_id` of a task that succeeded as
 `previous_task_id`, with only the new question in `query`. A task that is still
@@ -802,7 +803,7 @@ and code plus five web results. Switch off what the task does not need.
 | Parameter | Type | Required | Limits | Default |
 |---|---|---|---|---|
 | `query` | string | yes | non-empty; for a follow-up, only the new question |  |
-| `tier` | string |  | `auto` / `low` / `medium` / `high` | `"low"` |
+| `tier` | string |  | `auto` / `low` / `medium` / `high` | `"auto"` |
 | `response_format` | object |  | `{type: "text"}` or `{type: "json_schema", schema}`; `schema` is an object whose top-level `type` is `"object"` | Markdown answer |
 | `previous_task_id` | string |  | the `task_id` of a task that succeeded |  |
 

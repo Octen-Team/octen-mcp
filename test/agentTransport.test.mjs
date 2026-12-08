@@ -39,7 +39,7 @@ test("HTTP: search_agent and search_agent_result reach the API with the caller's
     req.on("end", () => {
       seen.push({ method: req.method, url: req.url, key: req.headers["x-api-key"], realIp: req.headers["x-real-ip"], body });
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(req.method === "POST" ? { ...RUNNING, status: "queued", tier: "low" } : DONE));
+      res.end(JSON.stringify(req.method === "POST" ? { ...RUNNING, status: "queued", tier: "auto" } : DONE));
     });
   }) };
   await new Promise((r) => up.server.listen(0, r));
@@ -55,11 +55,11 @@ test("HTTP: search_agent and search_agent_result reach the API with the caller's
       const data = text.split("\n").filter((l) => l.startsWith("data: ")).pop();
       return JSON.parse(data ? data.slice(6) : text).result.content.map((c) => c.text).join("\n");
     };
-    assert.match(await call("search_agent", { query: "Who won?" }), /^Submitted · tier low · task_id agent-1/);
+    assert.match(await call("search_agent", { query: "Who won?" }), /^Submitted · tier auto · task_id agent-1/);
     assert.match(await call("search_agent_result", { task_id: "agent-1" }), /done/);
     assert.deepEqual(seen.map((r) => [r.method, r.url, r.key]),
       [["POST", "/v1/agent", "per-request-key"], ["GET", "/v1/agent/agent-1", "per-request-key"]]);
-    assert.deepEqual(JSON.parse(seen[0].body), { messages: [{ role: "user", content: "Who won?" }], tier: "low" });
+    assert.deepEqual(JSON.parse(seen[0].body), { messages: [{ role: "user", content: "Who won?" }], tier: "auto" });
     for (const r of seen) assert.ok(r.realIp, `${r.method} lost the forwarded client address`);
   } finally { srv.stop(); up.server.close(); }
 });

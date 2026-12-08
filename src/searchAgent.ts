@@ -38,9 +38,10 @@ export const searchAgentTool: Tool = {
   description:
     "Ask a question that needs several searches and page reads; an agent plans the searches, reads the pages and " +
     "returns a cited answer (Markdown, or JSON in your schema). For a single lookup, `search` is faster and cheaper.\n\n" +
-    "Billed per task by tier: low $0.05 (about 20s), medium $0.2 (about 1–2 min), high $0.5 (several minutes, " +
-    "deepest). auto is billed by actual usage and can cost more than high; it needs a balance of at least $5 " +
-    "(other tiers $1). Start with low and raise the tier only for hard questions.\n\n" +
+    "Tier auto (the default) sets the depth for the question and is billed by actual usage, which can cost more " +
+    "than high; it needs a balance of at least $5. The fixed tiers are billed per task and need $1: low $0.05 " +
+    "(about 20s), medium $0.2 (about 1–2 min), high $0.5 (several minutes, deepest). Pick a fixed tier when the " +
+    "cost must be predictable.\n\n" +
     "Returns a task_id right away; get the answer with search_agent_result, which waits up to 45 seconds per " +
     "call. Never call search_agent again for the same question: that bills a new task.",
   inputSchema: {
@@ -48,8 +49,8 @@ export const searchAgentTool: Tool = {
     properties: {
       query: { type: "string", minLength: 1, description: "The question. For a follow-up, only the new question." },
       tier: {
-        type: "string", enum: ["auto", "low", "medium", "high"], default: "low",
-        description: "Search depth, cost and time rise from low to high. Default low.",
+        type: "string", enum: ["auto", "low", "medium", "high"], default: "auto",
+        description: "Default auto, billed by actual usage. Search depth, cost and time rise from low to high.",
       },
       response_format: {
         type: "object",
@@ -76,7 +77,7 @@ export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: 
   const apiKey = ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
   if (!apiKey) return errorResult(missingKeyMessage(ctx));
 
-  const tier = typeof rawArgs.tier === "string" ? rawArgs.tier : "low";
+  const tier = typeof rawArgs.tier === "string" ? rawArgs.tier : "auto";
   const body: Record<string, unknown> = { messages: [{ role: "user", content: query }], tier };
   if (rawArgs.response_format !== undefined) body.response_format = rawArgs.response_format;
   if (rawArgs.previous_task_id !== undefined) body.previous_task_id = rawArgs.previous_task_id;

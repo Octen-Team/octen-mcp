@@ -33,8 +33,11 @@ const callTool = (port, query, name, args) =>
 test("HTTP: default, toolsets and their union with tools", async () => {
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: SECRET });
   try {
-    assert.equal((await names(srv.port)).length, 21);
-    assert.equal((await names(srv.port, "?toolsets=search")).length, 11);
+    assert.equal((await names(srv.port)).length, 23);
+    const searchOnly = await names(srv.port, "?toolsets=search");
+    assert.equal(searchOnly.length, 11);
+    assert.ok(!searchOnly.includes("search_agent") && !searchOnly.includes("search_agent_result"));
+    assert.deepEqual((await names(srv.port, "?toolsets=agent")).sort(), ["search_agent", "search_agent_result"]);
     assert.deepEqual((await names(srv.port, "?toolsets=monitor")).sort(), [...MONITOR_READS, ...MONITOR_WRITES].sort());
     const union = await names(srv.port, "?tools=search&toolsets=monitor");
     assert.equal(union.length, 11);
@@ -46,7 +49,8 @@ test("HTTP: read_only lists no write tool and no preview, and refuses calls to t
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: SECRET });
   try {
     const listed = await names(srv.port, "?read_only=true");
-    assert.equal(listed.length, 16);
+    assert.equal(listed.length, 18);
+    assert.ok(listed.includes("search_agent") && listed.includes("search_agent_result"));
     for (const n of MONITOR_WRITES) assert.ok(!listed.includes(n), n);
     const r = await callTool(srv.port, "?read_only=true", "monitor_delete", { id: "mon_1", confirm_token: "x" });
     assert.match(r.msg.result.content[0].text, /not enabled for this connection/);
@@ -57,7 +61,7 @@ test("HTTP: without a confirmation secret only monitor_delete is withheld, and t
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: "" });
   try {
     const listed = await names(srv.port);
-    assert.equal(listed.length, 20);
+    assert.equal(listed.length, 22);
     assert.ok(!listed.includes("monitor_delete"));
     assert.match(srv.stderr(), /confirm_secret_missing/);
   } finally { srv.stop(); }
@@ -68,7 +72,7 @@ test("HTTP: unknown group and bad read_only values are refused with the valid ch
   try {
     const bad = await post(srv.port, "?toolsets=nope", { jsonrpc: "2.0", id: 1, method: "tools/list" });
     assert.equal(bad.status, 400);
-    assert.match(bad.msg.error.message, /search, monitor/);
+    assert.match(bad.msg.error.message, /search, monitor, agent/);
     assert.equal((await post(srv.port, "?read_only=maybe", { jsonrpc: "2.0", id: 1, method: "tools/list" })).status, 400);
   } finally { srv.stop(); }
 });
@@ -99,12 +103,12 @@ function stdioList(env) {
 }
 
 test("stdio: OCTEN_TOOLSETS and OCTEN_READ_ONLY", async () => {
-  assert.equal((await stdioList({})).names.length, 21);
+  assert.equal((await stdioList({})).names.length, 23);
   assert.equal((await stdioList({ OCTEN_TOOLSETS: "search" })).names.length, 11);
-  assert.equal((await stdioList({ OCTEN_READ_ONLY: "1" })).names.length, 16);
+  assert.equal((await stdioList({ OCTEN_READ_ONLY: "1" })).names.length, 18);
   const bad = await stdioList({ OCTEN_TOOLSETS: "nope" });
   assert.notEqual(bad.code, 0);
-  assert.match(bad.err, /search, monitor/);
+  assert.match(bad.err, /search, monitor, agent/);
 });
 
 test("the confirmation token never reaches the log", async () => {
@@ -128,5 +132,32 @@ test("the confirmation token never reaches the log", async () => {
     assert.match(done.msg.result.content[0].text, /Deleted/);
     const log = await waitForStderr(srv, /call_returning[\s\S]*call_returning/);
     assert.equal(log.includes(token), false);
+  } finally { srv.stop(); up.close(); }
+});
+
+test("HTTP: a progressToken gets progress notifications while search_agent_result waits", async () => {
+  let gets = 0;
+  const up = http.createServer((req, res) => {
+    gets++;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(gets === 1
+      ? { request_id: "r", task_id: "agent-1", tier: "low", status: "running", created_at: 1 }
+      : { request_id: "r", task_id: "agent-1", tier: "low", status: "succeeded", created_at: 1,
+          choices: [{ message: { role: "assistant", content: "done", annotations: [] } }] }));
+  });
+  await new Promise((r) => up.listen(0, r));
+  const srv = await startHttp({ OCTEN_API_URL: `http://127.0.0.1:${up.address().port}` });
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.port}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "x-api-key": "k" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call",
+        params: { name: "search_agent_result", arguments: { task_id: "agent-1" }, _meta: { progressToken: "p1" } } }),
+    });
+    const msgs = (await res.text()).split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)));
+    const progress = msgs.filter((m) => m.method === "notifications/progress");
+    assert.ok(progress.length >= 1, "no progress notification reached the client");
+    assert.equal(progress[0].params.progressToken, "p1");
+    assert.match(msgs.at(-1).result.content[0].text, /done/);
   } finally { srv.stop(); up.close(); }
 });

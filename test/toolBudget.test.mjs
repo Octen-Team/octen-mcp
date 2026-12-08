@@ -20,3 +20,13 @@ test(`the 10 monitor tool definitions together stay within ${BUDGET} characters`
   console.log(`monitor tool definitions: ${total} characters`, Object.fromEntries(sizes));
   assert.ok(total <= BUDGET, `${total} > ${BUDGET}`);
 });
+
+const agent = await import("../dist/searchAgent.js");
+const AGENT_BUDGET = 4_700; // the monitor tools' 2,350 per tool, for two tools
+
+test(`the 2 agent tool definitions together stay within ${AGENT_BUDGET} characters`, () => {
+  const sizes = [agent.searchAgentTool, agent.searchAgentResultTool].map((t) => [t.name, JSON.stringify(t).length]);
+  const total = sizes.reduce((n, [, s]) => n + s, 0);
+  console.log(`agent tool definitions: ${total} characters`, Object.fromEntries(sizes));
+  assert.ok(total <= AGENT_BUDGET, `${total} > ${AGENT_BUDGET}`);
+});

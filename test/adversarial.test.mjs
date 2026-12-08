@@ -1135,12 +1135,12 @@ test("?tools narrows the roster, and the excluded tools really are gone", async 
       assert.equal(r.status, 200, `tools/list failed for ${q || "(no filter)"}`);
       return [...r.text.matchAll(/"name":"([a-z_]+)"/g)].map((m) => m[1]);
     };
-    // No OCTEN_MCP_CONFIRM_SECRET here, so monitor_delete is withheld: 11 search + 9 monitor tools.
-    assert.equal((await list("")).length, 20);
+    // No OCTEN_MCP_CONFIRM_SECRET here, so monitor_delete is withheld: 11 search + 9 monitor + 2 agent tools.
+    assert.equal((await list("")).length, 22);
     assert.deepEqual(await list("?tools=search"), ["search"]);
     assert.deepEqual(await list("?tools=search,extract"), ["search", "extract"]);
     assert.deepEqual(await list("?tools=search,search"), ["search"], "duplicates must not advertise a tool twice");
-    assert.equal((await list("?tools=")).length, 20, "an empty value means no selection, not no tools");
+    assert.equal((await list("?tools=")).length, 22, "an empty value means no selection, not no tools");
 
     // The reverse case that makes the feature real rather than decorative: a
     // client can call a tool it was never shown, so filtering the list alone
@@ -1205,7 +1205,7 @@ test("a real tool the deployment does not serve is not called unknown", async ()
     // Whatever the reason, the reader is told what they can actually ask for,
     // and the Beta tool is absent from that list on this deployment.
     for (const m of [disabled, typo, mixed]) {
-      assert.match(m, /Available: search, news_search, business_search, place_search, pulse_search, broad_search, premier_search, extract, image_search, design_search(, monitor_[a-z]+)*\./);
+      assert.match(m, /Available: search, news_search, business_search, place_search, pulse_search, broad_search, premier_search, extract, image_search, design_search(, monitor_[a-z]+)*, search_agent, search_agent_result\./);
       assert.doesNotMatch(m, /Available:[^.]*video_search/);
     }
   } finally { stack.stop(); }
@@ -1221,8 +1221,8 @@ test("a selection cannot re-enable a Beta tool that the switch turned off", asyn
     // when the API opened it to every account, so the switch now hides one
     // tool out of eleven rather than two out of six.
     const all = await probe(stack.srv.port, "tools/list", { "x-api-key": "k" });
-    // 10 search tools without the Beta one, plus 9 monitor tools (no confirmation secret, so no monitor_delete).
-    assert.equal([...all.text.matchAll(/"name":"([a-z_]+)"/g)].length, 19, "the Beta tool should be absent");
+    // 10 search tools without the Beta one, 9 monitor tools (no confirmation secret, so no monitor_delete), 2 agent tools.
+    assert.equal([...all.text.matchAll(/"name":"([a-z_]+)"/g)].length, 21, "the Beta tool should be absent");
 
     const r = await probe(stack.srv.port, "tools/list", { "x-api-key": "k" }, "?tools=video_search");
     assert.equal(r.status, 400, "a disabled Beta tool must read as a name that does not exist");

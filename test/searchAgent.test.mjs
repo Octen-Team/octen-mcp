@@ -109,10 +109,10 @@ test("a JSON answer keeps the incomplete and follow-up notes in the second block
   assert.match(out.content[1].text, /previous_task_id/);
 });
 
-// auto is billed by the tier the agent actually used, which differs from the requested tier.
-test("the billed tier is shown separately from the requested tier", async () => {
-  scriptAgent({ get: [[200, task({ tier: "auto", meta: { latency: 1, billed_tier: "high", cost: 0.5 } })]] });
-  assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /tier auto \(billed high, \$0\.5\)/);
+// An auto task reports billed_tier "auto" and a usage cost; shape from a live run on 2026-12-08.
+test("an auto task shows its billed tier and usage cost unchanged", async () => {
+  scriptAgent({ get: [[200, task({ tier: "auto", meta: { latency: 1, billed_tier: "auto", cost: 0.017568 } })]] });
+  assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /tier auto \(billed auto, \$0\.017568\)/);
 });
 
 test("budget_reached and time_limit_reached add the incomplete note", async () => {

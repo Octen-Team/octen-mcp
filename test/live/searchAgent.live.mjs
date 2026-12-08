@@ -95,7 +95,7 @@ try {
   check("medium: succeeded through search_agent_result", /^Status: succeeded · tier medium/.test(medium.out?.text ?? ""), medium.out?.text);
   check("high: succeeded", /^Status: succeeded · tier high/.test(high.out?.text ?? ""), high.out?.text);
   check("auto: the default tier succeeds and reports what it billed",
-    /^Status: succeeded · tier auto \(billed [a-z]+, \$[0-9.]+\)/.test(auto.out?.text ?? ""), auto.out?.text);
+    /^Status: succeeded · tier auto \(billed auto, \$[0-9.]+\)/.test(auto.out?.text ?? ""), auto.out?.text);
 
   if (low.id) {
     const fu = await run(port, "follow-up", { query: "Which university is each of them affiliated with?", previous_task_id: low.id, tier: "low" });

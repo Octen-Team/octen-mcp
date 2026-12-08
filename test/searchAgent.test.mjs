@@ -76,7 +76,7 @@ test("a finished task returns on the first GET without waiting", async () => {
 });
 
 test("citations render in annotation order for non-ASCII content", async () => {
-  const content = "2026 年诺贝尔奖授予了三位科学家[^1]，表彰其光遗传学研究[^2]。";
+  const content = "Le prix Nobel 2026 a été décerné à trois scientifiques[^1] 🧬 pour l'optogénétique[^2].";
   scriptAgent({ get: [[200, task({ choices: [{ message: { role: "assistant", content,
     annotations: [cite("https://a.example/1", "First", 15, 19), cite("https://b.example/2", "Second", 28, 32)] } }] })]] });
   const text = textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID }));

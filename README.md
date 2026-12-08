@@ -401,7 +401,7 @@ JSON matching a schema you pass.
 
 | Tool | What it does |
 |---|---|
-| `search_agent` | Submit a question; returns its `task_id` right away. Billed per task |
+| `search_agent` | Submit a question; returns its `task_id` right away. Billed by tier, or by usage for `auto` |
 | `search_agent_result` | Get the answer by `task_id`, waiting up to 45 seconds. Free |
 
 **Two calls per question.** `search_agent` returns as soon as the task is

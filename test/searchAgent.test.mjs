@@ -334,8 +334,9 @@ test("the last GET is cut to the window, not rounded up past it", async () => {
   agent._setAgentTimingForTests({ windowMs: 1500, intervalMs: 20 });
   _setFetchForTests((url, init) => new Promise((_, reject) =>
     init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true })));
+  const keepAlive = setTimeout(() => {}, 5000); // AbortSignal.timeout is unref'd; a mocked fetch holds no socket
   const t0 = Date.now();
-  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID }).finally(() => clearTimeout(keepAlive));
   assert.ok(Date.now() - t0 < 1600, `ran ${Date.now() - t0}ms past a 1500ms window`);
   assert.ok(!out.isError);
   assert.match(textOf(out), /^No result yet after \d+s · task_id agent-7f3c[\s\S]*Last check failed: .*timed out/);
@@ -435,6 +436,7 @@ test("a POST that may have reached the API is not retried and warns about double
     "200 envelope with code 0 and no task_id": [200, { code: 0, msg: "ok", request_id: "20261208000000000ABCDEFGHIJ" }],
     "200 envelope with an error code and no task_id": [200, { code: 7, msg: "x", request_id: "20261208000000000ABCDEFGHIJ" }],
     "200 with a task_id that cannot be URL-encoded": [200, { ...QUEUED, task_id: "agent-\uD800" }],
+    "408 from a hop that keeps the request_id": [408, { code: 408, message: "Request Timeout", request_id: "20261208000000000ABCDEFGHIJ" }],
   };
   for (const [name, r] of Object.entries(cases)) {
     const s = scriptAgent({ post: [r, [200, QUEUED]], get: [[200, task()]] });

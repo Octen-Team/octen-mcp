@@ -112,11 +112,11 @@ export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: 
     const octen = data.code !== 0 && typeof data.msg === "string";
     const msg = String(data.msg ?? data.message ?? "(no msg)");
     const text = `${LABEL}: code=${data.code} msg=${msg} request_id=${data.request_id}`;
+    if (!octen) return errorResult(`${text}. ${MAYBE_CREATED}`);
     if (resp.status === 429 && msg.includes(INFLIGHT_MARK)) {
       return errorResult(`${text}\nFetch the tasks already submitted with search_agent_result before starting another.`);
     }
-    if (resp.status < 500) return errorResult(text);
-    return errorResult(octen ? `${text}\nNo task was created; it is safe to retry.` : `${text}. ${MAYBE_CREATED}`);
+    return errorResult(resp.status >= 500 ? `${text}\nNo task was created; it is safe to retry.` : text);
   }
   // A redirect, a proxy's 5xx, or a 2xx without a task: the task may exist.
   return errorResult(`${nonEnvelopeFailure(LABEL, resp, data) ?? `${LABEL}: HTTP ${resp.status}`}. ${MAYBE_CREATED}`);

@@ -292,8 +292,8 @@ that quietly comes up short.
 
 `?toolsets=search`, `?toolsets=monitor` or `?toolsets=agent` selects a whole group (with `tools`,
 the union of both). `?read_only=true` hides every tool that changes anything,
-and `monitor_preview`, even if named. The search tools, `search_agent` included, stay
-available and are billed as usual. Under stdio the same switches are the
+and `monitor_preview`, even if named. Every search and agent tool stays available
+and is billed as usual. Under stdio the same switches are the
 `OCTEN_TOOLSETS` and `OCTEN_READ_ONLY` environment variables.
 
 ## Run it locally instead

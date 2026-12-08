@@ -553,6 +553,10 @@ export interface HandlerContext {
    * anything deciding access on it has to establish the address itself.
    */
   forward?: Record<string, string>;
+  /** Aborts when the MCP client gives up on the call; only the agent tools pass it on. */
+  signal?: AbortSignal;
+  /** Set only when the client asked for progress (sent a progressToken). */
+  sendProgress?: (progress: number, message: string) => Promise<void>;
 }
 
 /**
@@ -714,6 +718,8 @@ export interface RequestJsonOptions extends Omit<PostJsonOptions, "body"> {
   retry: "read" | "write";
   /** Origin to call instead of OCTEN_API_URL (monitor calls use OCTEN_MONITOR_API_URL). */
   base?: string;
+  /** Caller cancellation, merged with the deadline. */
+  signal?: AbortSignal;
 }
 
 const API_BASE = process.env.OCTEN_API_URL ?? "https://api.octen.ai";
@@ -762,7 +768,8 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
   // per attempt would let a 30s timeout run for 60s — reintroducing, at a
   // higher threshold, the "tool call that never returns" this module exists to
   // prevent.
-  const deadline = AbortSignal.timeout(effectiveTimeoutSec * 1000);
+  const timeout = AbortSignal.timeout(effectiveTimeoutSec * 1000);
+  const deadline = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout;
   const callStarted = Date.now();
 
   // Two attempts: the second exists for the keep-alive race, where the origin
@@ -770,6 +777,7 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
   for (let attempt = 1; attempt <= 2; attempt++) {
     const started = Date.now();
     try {
+      deadline.throwIfAborted();
       // The cast bridges a types-only gap: undici 6's bundled `Response` type
       // predates `bytes()`, which the runtime object has (verified on 6.28.0).
       // Keeping the global `Response` as this module's currency means callers

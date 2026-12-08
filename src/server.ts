@@ -230,7 +230,7 @@ export function createOctenServer(opts: CreateServerOptions): Server {
   }));
 
   // 2. Dispatch tool calls.
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name, arguments: args } = req.params;
 
     // Stamp the moment the call reached this process, before any of our work.
@@ -260,7 +260,13 @@ export function createOctenServer(opts: CreateServerOptions): Server {
       apiKey: opts.getApiKey(),
       transport: opts.transport,
       forward: opts.getForwardHeaders?.(),
+      signal: extra.signal,
     };
+    const progressToken = req.params._meta?.progressToken;
+    if (progressToken !== undefined) {
+      ctx.sendProgress = (progress, message) =>
+        extra.sendNotification({ method: "notifications/progress", params: { progressToken, progress, message } });
+    }
 
     try {
       if (!BETA_TOOLS_ENABLED && BETA_TOOL_NAMES.has(name)) {

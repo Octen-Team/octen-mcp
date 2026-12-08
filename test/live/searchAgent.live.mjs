@@ -81,8 +81,8 @@ try {
     run(port, "low", { query: "Who won the 2025 Nobel Prize in Physics, and for what?" }),
     run(port, "json_schema", { query: "List the 2025 Nobel Prize laureates in Chemistry with their field.",
       response_format: { type: "json_schema", schema } }),
-    run(port, "medium", { query: "Compare the context window sizes and list prices of the three most recent flagship models from OpenAI, Google and Anthropic.", tier: "medium" }),
-    run(port, "high", { query: "What changed in the EU AI Act implementation timeline during 2025, and which obligations apply from August 2026?", tier: "high" }),
+    run(port, "medium", { query: "Compare the battery capacity and EPA-rated range of the three best-selling electric SUVs in the US in 2025.", tier: "medium" }),
+    run(port, "high", { query: "What changed in the EU's Carbon Border Adjustment Mechanism timeline during 2025, and which obligations apply from 2026?", tier: "high" }),
   ]);
 
   check("low: succeeded with sources and a billed cost",

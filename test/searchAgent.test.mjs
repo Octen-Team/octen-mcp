@@ -100,6 +100,21 @@ test("json_schema content is the first block on its own", async () => {
   assert.match(out.content[1].text, /https:\/\/a\.example/);
 });
 
+test("a JSON answer keeps the incomplete and follow-up notes in the second block", async () => {
+  const json = '{"laureates":[]}';
+  const out = await (scriptAgent({ get: [[200, task({ stop_reason: "budget_reached",
+    choices: [{ message: { role: "assistant", content: json, annotations: [] } }] })]] }), agent.handleSearchAgentResult({ task_id: TASK_ID }));
+  assert.equal(out.content[0].text, json);
+  assert.match(out.content[1].text, /may be incomplete/);
+  assert.match(out.content[1].text, /previous_task_id/);
+});
+
+// auto is billed by the tier the agent actually used, which differs from the requested tier.
+test("the billed tier is shown separately from the requested tier", async () => {
+  scriptAgent({ get: [[200, task({ tier: "auto", meta: { latency: 1, billed_tier: "high", cost: 0.5 } })]] });
+  assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /tier auto \(billed high, \$0\.5\)/);
+});
+
 test("budget_reached and time_limit_reached add the incomplete note", async () => {
   for (const stop_reason of ["budget_reached", "time_limit_reached"]) {
     scriptAgent({ get: [[200, task({ stop_reason })]] });

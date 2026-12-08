@@ -1,13 +1,6 @@
-/**
- * `search_agent` and `search_agent_result` — wrap Octen Search Agent
- * (https://docs.octen.ai/api-reference/post-search-agent): POST /v1/agent
- * submits a task, GET /v1/agent/{task_id} reads it.
- *
- * Submitting returns the task_id at once: a billed call held open can be cut
- * by a proxy that recycles connections, losing the id. Reading the task waits
- * a bounded window (under the 60s default request timeout of MCP clients) and
- * polls; a cut read is free to retry.
- */
+/** `search_agent` / `search_agent_result` for Octen Search Agent: https://docs.octen.ai/api-reference/post-search-agent
+ * Submit returns the task_id at once: a billed call held open can be cut by a proxy and lose the id.
+ * Reading waits a bounded window (under the 60s client default); a cut read is free to retry. */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import {
   requestJson, OctenHttpError, bodyReadFailure, nonEnvelopeFailure, isOctenEnvelope, missingKeyMessage,
@@ -27,6 +20,7 @@ export function _setAgentTimingForTests(t?: { windowMs: number; intervalMs: numb
 }
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
+const PENDING = new Set(["queued", "running"]);
 const DO_NOT_RESUBMIT = "Do not call search_agent again for the same question: that starts and bills a new task.";
 
 const READ_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;
@@ -149,7 +143,7 @@ export async function handleSearchAgentResult(rawArgs: Record<string, unknown>, 
   }
   const apiKey = ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
   if (!apiKey) return errorResult(missingKeyMessage(ctx));
-  return waitForTask(taskId, { ...ctx, apiKey }, Date.now());
+  return waitForTask(taskId, { ...ctx, apiKey }, apiKey, Date.now());
 }
 
 /** `.` and `..` survive encoding and would resolve to another route; `/` would reach a sub-path. */
@@ -162,11 +156,11 @@ type Fetched =
   | { kind: "transient"; text: string }
   | { kind: "fatal"; text: string; status: number };
 
-async function fetchTask(taskId: string, ctx: HandlerContext, remainingMs: number): Promise<Fetched> {
+async function fetchTask(taskId: string, ctx: HandlerContext, apiKey: string, remainingMs: number): Promise<Fetched> {
   let resp: Response;
   try {
     resp = await requestJson({
-      apiKey: ctx.apiKey!, forward: ctx.forward, signal: ctx.signal,
+      apiKey, forward: ctx.forward, signal: ctx.signal,
       method: "GET", path: `/v1/agent/${encodeId(taskId)}`, label: LABEL,
       timeoutSec: Math.max(1, Math.ceil(remainingMs / 1000)), defaultTimeoutSec: 45, canRaiseTimeout: false,
       retry: "read",
@@ -175,7 +169,7 @@ async function fetchTask(taskId: string, ctx: HandlerContext, remainingMs: numbe
     if (!(e instanceof OctenHttpError)) throw e;
     return { kind: "transient", text: e.message };
   }
-  // A 4xx other than 408/429 will not change on the next poll, whatever its body.
+  // A 4xx other than 408/429 will not change on the next poll, enveloped or not.
   const settled = (text: string): Fetched =>
     resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429
       ? { kind: "fatal", text, status: resp.status }
@@ -188,10 +182,7 @@ async function fetchTask(taskId: string, ctx: HandlerContext, remainingMs: numbe
   }
   if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string") return { kind: "task", task: data };
   if (isOctenEnvelope(data) && typeof data.code === "number") {
-    const text = `${LABEL}: code=${data.code} msg=${data.msg ?? "(no msg)"} request_id=${data.request_id}`;
-    // 429 and 5xx pass; 401, 404 and other 4xx will not change on the next poll.
-    if (resp.status === 429 || resp.status >= 500) return { kind: "transient", text };
-    return { kind: "fatal", text, status: resp.status };
+    return settled(`${LABEL}: code=${data.code} msg=${data.msg ?? "(no msg)"} request_id=${data.request_id}`);
   }
   return settled(nonEnvelopeFailure(LABEL, resp, data) ?? `${LABEL}: HTTP ${resp.status}`);
 }
@@ -211,8 +202,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /** Poll the task until it ends or the window closes. */
-export async function waitForTask(taskId: string, ctx: HandlerContext | undefined, startedAt: number): Promise<CallToolResult> {
-  const c: HandlerContext = { ...ctx, apiKey: ctx?.apiKey ?? process.env.OCTEN_API_KEY };
+async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, startedAt: number): Promise<CallToolResult> {
   const closesAt = startedAt + timing.windowMs;
   let status: string | undefined;
   let tier: string | undefined;
@@ -222,10 +212,13 @@ export async function waitForTask(taskId: string, ctx: HandlerContext | undefine
   while (!c.signal?.aborted) {
     const remaining = closesAt - Date.now();
     if (remaining <= 0) break;
-    const got = await fetchTask(taskId, c, remaining);
+    const got = await fetchTask(taskId, c, apiKey, remaining);
     if (c.signal?.aborted) break;
     if (got.kind === "task") {
       if (TERMINAL.has(got.task.status)) return renderTask(got.task);
+      if (!PENDING.has(got.task.status)) {
+        return errorResult(`${LABEL}: Unexpected status ${JSON.stringify(got.task.status)} · task_id ${taskId}`);
+      }
       status = got.task.status;
       tier = got.task.tier ?? tier;
       lastError = undefined;
@@ -302,7 +295,8 @@ function renderTask(task: any): CallToolResult {
       { type: "text", text: [status, ...sources, ...notes].join("\n") },
     ] };
   }
-  return { content: [{ type: "text", text: [status, "", content, "", ...sources, ...notes].join("\n") }] };
+  const body = content.trim() ? content : "The task succeeded but returned no answer text.";
+  return { content: [{ type: "text", text: [status, "", body, "", ...sources, ...notes].join("\n") }] };
 }
 
 /** Numbered by first appearance, one per URL: the same rule the API uses for [^n] markers. */

@@ -1,9 +1,5 @@
-/**
- * LIVE: drives the built HTTP server against the production Search Agent API.
- * Submits billed tasks (about $0.85: low x3, medium, high), so it runs only with
- * OCTEN_LIVE_AGENT=1 and OCTEN_API_KEY set.
- * Run: npm run build && OCTEN_LIVE_AGENT=1 OCTEN_API_KEY=... node test/live/searchAgent.live.mjs
- */
+/** LIVE: the built HTTP server against the production Search Agent API; bills about $0.85 (low x3, medium, high).
+ * Run: npm run build && OCTEN_LIVE_AGENT=1 OCTEN_API_KEY=... node test/live/searchAgent.live.mjs */
 import { startHttp } from "../helpers.mjs";
 
 const KEY = process.env.OCTEN_API_KEY;

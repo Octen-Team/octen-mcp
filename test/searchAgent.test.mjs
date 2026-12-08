@@ -1,8 +1,5 @@
-/**
- * search_agent and search_agent_result: bounded polling, rendering, and the
- * exits that must keep the task_id so a model never resubmits a billed task.
- * Task fixtures follow GET /v1/agent/{task_id} as served on 2026-12-08.
- */
+/** search_agent and search_agent_result: submit, bounded polling, rendering, and exits that keep the task_id.
+ * Task fixtures follow GET /v1/agent/{task_id} as served on 2026-12-08. */
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -196,7 +193,8 @@ test("invalid task_ids are refused without a request", async () => {
   }
 });
 
-test("an aborted signal stops polling and sends no further GET", async () => {
+test("an aborted signal ends the call at once and sends no further GET", async () => {
+  agent._setAgentTimingForTests({ windowMs: 5000, intervalMs: 20 });
   const ac = new AbortController();
   let n = 0;
   _setFetchForTests(async () => {
@@ -204,11 +202,11 @@ test("an aborted signal stops polling and sends no further GET", async () => {
     if (n === 1) setTimeout(() => ac.abort(), 1);
     return reply([200, running()]);
   });
+  const t0 = Date.now();
   await agent.handleSearchAgentResult({ task_id: TASK_ID }, { apiKey: "k", signal: ac.signal });
-  const after = n;
-  await new Promise((r) => setTimeout(r, 250));
-  assert.equal(after, 1, "polled again after the client gave up");
-  assert.equal(n, 1);
+  assert.ok(Date.now() - t0 < 1000, `kept looping for ${Date.now() - t0}ms after the abort`);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(n, 1, "polled again after the client gave up");
 });
 
 test("progress is sent per poll only when sendProgress is present, and a throwing sender does not fail the call", async () => {
@@ -224,6 +222,45 @@ test("progress is sent per poll only when sendProgress is present, and a throwin
     { apiKey: "k", sendProgress: async () => { throw new Error("No connection established"); } });
   assert.ok(!out.isError);
   assert.match(textOf(out), /Answer text/);
+});
+
+test("a GET lost on the connection keeps polling and never reads as a failure", async () => {
+  const reset = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }) });
+  const s = scriptAgent({ get: [reset(), reset(), [200, task()]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.ok(!out.isError, textOf(out));
+  assert.match(textOf(out), /Answer text/);
+  assert.equal(s.gets().length, 3);
+});
+
+test("408, a bare 429 and an enveloped 2xx without a task keep polling", async () => {
+  const cases = {
+    "408 plain": [408, { error: "timeout" }],
+    "408 enveloped": [408, envelope(408, "Request timeout")],
+    "429 plain": [429, { error: "too many requests" }],
+    "200 enveloped, no task": [200, envelope(0, "ok")],
+  };
+  for (const [name, r] of Object.entries(cases)) {
+    const s = scriptAgent({ get: [r, [200, task()]] });
+    const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+    assert.ok(!out.isError, `${name}: ${textOf(out)}`);
+    assert.match(textOf(out), /Answer text/, name);
+    assert.equal(s.gets().length, 2, name);
+  }
+});
+
+test("a status the API does not document is reported, not polled", async () => {
+  const s = scriptAgent({ get: [[200, { ...running(), status: "expired" }], [200, task()]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.equal(s.gets().length, 1);
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /Unexpected status "expired" · task_id agent-7f3c/);
+});
+
+test("a succeeded task with no answer text says so", async () => {
+  scriptAgent({ get: [[200, task({ choices: [] })]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.match(textOf(out), /The task succeeded but returned no answer text\./);
 });
 
 // ---- search_agent -------------------------------------------------------
@@ -301,6 +338,26 @@ test("previous_task_id 400 is relayed verbatim", async () => {
 
 // The hosted edge recycles connections about every 245s (probe 2026-12-08), so
 // the billed submit returns at once instead of holding the call open.
+test("the submit line shows the tier the API resolved, with its wait hint", async () => {
+  scriptAgent({ post: [[200, { ...QUEUED, tier: "high" }]] });
+  const text = textOf(await agent.handleSearchAgent({ query: "q", tier: "auto" }));
+  assert.match(text, /^Submitted · tier high · /);
+  assert.match(text, /it may take several minutes/);
+});
+
+test("bad arguments are refused before any request", async () => {
+  const { validateArgs } = await import("../dist/validate.js");
+  const schema = agent.searchAgentTool.inputSchema;
+  assert.match(validateArgs(schema, { query: "" }) ?? "", /query/);
+  assert.match(validateArgs(schema, { query: "q", tier: "ultra" }) ?? "", /tier/);
+  assert.match(validateArgs(schema, { query: "q", response_format: { type: "xml" } }) ?? "", /type/);
+  assert.equal(validateArgs(schema, { query: "q", tier: "high" }), null);
+  const s = scriptAgent({ post: [[200, QUEUED]] });
+  const out = await agent.handleSearchAgent({ query: "   " });
+  assert.equal(out.isError, true);
+  assert.equal(s.calls.length, 0);
+});
+
 test("a successful POST returns the task_id at once without polling", async () => {
   const s = scriptAgent({ post: [[200, { ...QUEUED, tier: "medium" }]], get: [[200, task()]] });
   const out = await agent.handleSearchAgent({ query: "q", tier: "medium" });

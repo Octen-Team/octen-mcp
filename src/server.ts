@@ -42,6 +42,9 @@ import {
   handleMonitorPreview, handleMonitorCreate, handleMonitorUpdate, handleMonitorDelete, handleMonitorTrigger,
 } from "./monitorWrite.js";
 import { validateArgs } from "./validate.js";
+import {
+  searchAgentTool, searchAgentResultTool, handleSearchAgent, handleSearchAgentResult,
+} from "./searchAgent.js";
 
 // Read the version from package.json rather than restating it here — the
 // hardcoded copy silently drifted (0.3.6 while the package shipped as 0.3.7),
@@ -78,12 +81,14 @@ const monitorTools = [
   monitorListTool, monitorGetTool, monitorRunsTool, monitorRunTool, monitorEventsTool,
   monitorPreviewTool, monitorCreateTool, monitorUpdateTool, monitorDeleteTool, monitorTriggerTool,
 ];
-const allTools = [...searchTools, ...monitorTools];
+const agentTools = [searchAgentTool, searchAgentResultTool];
+const allTools = [...searchTools, ...monitorTools, ...agentTools];
 
-export type ToolGroup = "search" | "monitor";
+export type ToolGroup = "search" | "monitor" | "agent";
 export const TOOL_GROUPS: Record<ToolGroup, readonly string[]> = {
   search: searchTools.map((t) => t.name),
   monitor: monitorTools.map((t) => t.name),
+  agent: agentTools.map((t) => t.name),
 };
 
 /** Removed in read-only mode: every tool that is not read-only, and the preview that only serves them. */
@@ -216,6 +221,8 @@ export function createOctenServer(opts: CreateServerOptions): Server {
     ...(opts.tools ?? []),
     ...(opts.toolsets ?? []).flatMap((g) => TOOL_GROUPS[g]),
   ]);
+  // A billed submit is useless without the tool that reads its answer back.
+  if (wanted.has(searchAgentTool.name)) wanted.add(searchAgentResultTool.name);
   const selected = enabledTools
     .filter((t) => !narrowed || wanted.has(t.name))
     .filter((t) => !readOnly || !WRITE_TOOL_NAMES.includes(t.name))
@@ -230,7 +237,7 @@ export function createOctenServer(opts: CreateServerOptions): Server {
   }));
 
   // 2. Dispatch tool calls.
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name, arguments: args } = req.params;
 
     // Stamp the moment the call reached this process, before any of our work.
@@ -260,7 +267,13 @@ export function createOctenServer(opts: CreateServerOptions): Server {
       apiKey: opts.getApiKey(),
       transport: opts.transport,
       forward: opts.getForwardHeaders?.(),
+      signal: extra.signal,
     };
+    const progressToken = req.params._meta?.progressToken;
+    if (progressToken !== undefined) {
+      ctx.sendProgress = (progress, message) =>
+        extra.sendNotification({ method: "notifications/progress", params: { progressToken, progress, message } });
+    }
 
     try {
       if (!BETA_TOOLS_ENABLED && BETA_TOOL_NAMES.has(name)) {
@@ -341,6 +354,10 @@ export function createOctenServer(opts: CreateServerOptions): Server {
           return await handleMonitorDelete(args ?? {}, ctx, secret);
         case "monitor_trigger":
           return await handleMonitorTrigger(args ?? {}, ctx);
+        case "search_agent":
+          return await handleSearchAgent(args ?? {}, ctx);
+        case "search_agent_result":
+          return await handleSearchAgentResult(args ?? {}, ctx);
         /* c8 ignore next 8 -- unreachable: the membership check above rejects
            any name not in this switch. Kept so that adding a tool to the
            roster without a case here fails loudly rather than falling through

@@ -28,6 +28,7 @@ const { extractTool } = await import("../dist/extract.js");
 const { imageSearchTool } = await import("../dist/imageSearch.js");
 const { videoSearchTool } = await import("../dist/videoSearch.js");
 const { validateArgs } = await import("../dist/validate.js");
+const { searchAgentTool, searchAgentResultTool } = await import("../dist/searchAgent.js");
 
 /** docs.octen.ai/api-reference — verified 2026-08-31. */
 const DOCUMENTED = {
@@ -300,6 +301,9 @@ const DOCUMENTED_PARAMS = {
   image_search: ["query", "image_url", "image_data", "count",
                  "include_domains", "exclude_domains", "safesearch"],
   video_search: ["query", "count", "time_range", "start_time", "end_time", "safesearch"],
+  // `messages` flattens to `query`: one user message; history goes through previous_task_id.
+  search_agent: ["query", "tier", "response_format", "previous_task_id", "stream"],
+  search_agent_result: ["task_id"],
   extract: ["urls", "query", "max_age_seconds", "format", "timeout",
             "include_images", "include_videos", "include_audio", "mode", "include_links"],
   premier_search: ["query", "result_type", "count", "include_domains", "exclude_domains",
@@ -312,6 +316,8 @@ const DOCUMENTED_PARAMS = {
 
 /** The tools DOCUMENTED_PARAMS is checked against, by the same names. */
 const TOOLS_BY_NAME = {
+  search_agent: searchAgentTool,
+  search_agent_result: searchAgentResultTool,
   image_search: imageSearchTool,
   video_search: videoSearchTool,
   extract: extractTool,
@@ -334,7 +340,9 @@ const TOOLS_BY_NAME = {
  * tool declines to offer any more. The mechanism stays for the next
  * deliberate withdrawal.
  */
-const WITHDRAWN = {};
+const WITHDRAWN = {
+  search_agent: { stream: "the server waits by polling; streaming is not passed through" },
+};
 
 test("no tool advertises a parameter the API reference does not document", () => {
   const byName = TOOLS_BY_NAME;
@@ -480,4 +488,19 @@ test("monitor_runs offers the documented run filters and not the retired one", (
   for (const f of ["only_changed", "only_notified"]) {
     assert.equal(mRead.monitorRunsTool.inputSchema.properties[f].type, "boolean");
   }
+});
+
+test("search_agent tier enum and default match the reference (default auto)", () => {
+  const tier = searchAgentTool.inputSchema.properties.tier;
+  assert.deepEqual([...tier.enum].sort(), ["auto", "high", "low", "medium"]);
+  assert.equal(tier.default, "auto");
+});
+
+test("nested response_format schema passes validation", () => {
+  const args = { query: "q", response_format: { type: "json_schema", schema: {
+    type: "object",
+    properties: { a: { type: "array", items: { type: "object", properties: { b: { type: "string" } } } } },
+    required: ["a"], additionalProperties: false,
+  } } };
+  assert.equal(validateArgs(searchAgentTool.inputSchema, args), null);
 });

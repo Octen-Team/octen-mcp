@@ -42,7 +42,8 @@ test("tools/list succeeds without a credential and shows every tool this deploym
       ["broad_search", "business_search", "design_search", "extract", "image_search",
         "monitor_create", "monitor_events", "monitor_get", "monitor_list", "monitor_preview", "monitor_run", "monitor_runs",
         "monitor_trigger", "monitor_update",
-        "news_search", "place_search", "premier_search", "pulse_search", "search", "video_search"]
+        "news_search", "place_search", "premier_search", "pulse_search", "search", "search_agent", "search_agent_result",
+        "video_search"]
     );
   } finally { srv.stop(); }
 });

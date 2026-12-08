@@ -71,6 +71,7 @@ for (const tool of tools) {
 const monitorRead = await import("../dist/monitorTools.js");
 const monitorWrite = await import("../dist/monitorWrite.js");
 const { KNOWN_TOOL_NAMES } = await import("../dist/server.js");
+const agentModule = await import("../dist/searchAgent.js");
 
 const MONITOR_TABLE = {
   monitor_preview: [true, false, true, false],
@@ -89,13 +90,34 @@ const monitorTools = [
   ...[monitorWrite.monitorPreviewTool, monitorWrite.monitorCreateTool, monitorWrite.monitorUpdateTool, monitorWrite.monitorDeleteTool, monitorWrite.monitorTriggerTool],
 ];
 
-test("the server's roster is the 11 search tools plus the 10 monitor tools", () => {
-  assert.deepEqual([...KNOWN_TOOL_NAMES].sort(), [...tools, ...monitorTools].map((t) => t.name).sort());
+const agentTools = [agentModule.searchAgentTool, agentModule.searchAgentResultTool];
+
+test("the server's roster is the 11 search tools, the 10 monitor tools and the 2 agent tools", () => {
+  assert.deepEqual([...KNOWN_TOOL_NAMES].sort(), [...tools, ...monitorTools, ...agentTools].map((t) => t.name).sort());
 });
 
 for (const tool of monitorTools) {
   test(`${tool.name} annotations match the design table`, () => {
     const [readOnlyHint, destructiveHint, idempotentHint, openWorldHint] = MONITOR_TABLE[tool.name];
+    const a = tool.annotations;
+    assert.deepEqual(
+      { readOnlyHint: a.readOnlyHint, destructiveHint: a.destructiveHint, idempotentHint: a.idempotentHint, openWorldHint: a.openWorldHint },
+      { readOnlyHint, destructiveHint, idempotentHint, openWorldHint },
+    );
+    assert.equal(a.title, tool.title);
+    ToolSchema.parse(tool);
+  });
+}
+
+// [readOnlyHint, destructiveHint, idempotentHint, openWorldHint]. search_agent is a billed query like the
+// search tools and changes nothing the user owns, so it stays read-only; a resubmission bills again.
+const AGENT_TABLE = {
+  search_agent: [true, false, false, true],
+  search_agent_result: [true, false, true, true],
+};
+for (const tool of agentTools) {
+  test(`${tool.name} annotations match the design table`, () => {
+    const [readOnlyHint, destructiveHint, idempotentHint, openWorldHint] = AGENT_TABLE[tool.name];
     const a = tool.annotations;
     assert.deepEqual(
       { readOnlyHint: a.readOnlyHint, destructiveHint: a.destructiveHint, idempotentHint: a.idempotentHint, openWorldHint: a.openWorldHint },

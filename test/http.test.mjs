@@ -17,7 +17,7 @@ process.env.OCTEN_API_KEY = process.env.OCTEN_API_KEY ?? "test-key";
 
 const { handleSearch, handleBroadSearch, broadSearchTool } = await import("../dist/search.js");
 const { handleExtract } = await import("../dist/extract.js");
-const { _setFetchForTests } = await import("../dist/http.js");
+const { _setFetchForTests, requestJson } = await import("../dist/http.js");
 
 const OK_BODY = { code: 0, data: { results: [] } };
 
@@ -352,4 +352,66 @@ test("a non-zero envelope code is an error carrying the server's request_id", as
   assert.match(text, /code=7/);
   assert.match(text, /msg=application failure/);
   assert.match(text, /request_id=20260908REQ000000001/);
+});
+
+// ---- caller-supplied cancel signal --------------------------------------
+
+const REQ = { path: "/v1/agent/t", method: "GET", label: "Octen Search Agent", defaultTimeoutSec: 30, apiKey: "k", retry: "read" };
+
+test("requestJson merges a caller signal with its deadline once, shared by the retry", async () => {
+  const attempts = scriptFetch([fetchFailed(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })), OK_BODY]);
+  const caller = new AbortController();
+  await requestJson({ ...REQ, signal: caller.signal });
+  assert.equal(attempts.length, 2);
+  assert.strictEqual(attempts[0].init.signal, attempts[1].init.signal);
+  assert.equal(attempts[0].init.signal.aborted, false);
+  caller.abort();
+  assert.equal(attempts[0].init.signal.aborted, true, "the caller's abort did not reach the request");
+});
+
+test("a caller signal that is already aborted stops the call before fetch", async () => {
+  const attempts = scriptFetch([OK_BODY]);
+  const caller = new AbortController();
+  caller.abort();
+  await assert.rejects(requestJson({ ...REQ, signal: caller.signal }));
+  assert.equal(attempts.length, 0);
+});
+
+test("requestJson without a signal is not cancelled by anything but its deadline", async () => {
+  const attempts = scriptFetch([OK_BODY]);
+  await requestJson(REQ);
+  assert.equal(attempts[0].init.signal.aborted, false);
+});
+
+// 16.1 * 1000 is 16100.000000000002, and AbortSignal.timeout rejects non-integers.
+test("a timeoutSec in tenths whose milliseconds are not an exact integer still runs", async () => {
+  for (const timeoutSec of [16.1, 32.2, 32.3, 32.7]) {
+    const attempts = scriptFetch([OK_BODY]);
+    await requestJson({ ...REQ, timeoutSec });
+    assert.equal(attempts.length, 1, `timeoutSec ${timeoutSec}`);
+  }
+});
+
+// Node 20.0–20.2 lack AbortSignal.any, and engines (>=18.17) admits them.
+test("without AbortSignal.any the caller signal and the deadline still combine", async () => {
+  const any = AbortSignal.any;
+  AbortSignal.any = undefined;
+  try {
+    const attempts = scriptFetch([OK_BODY]);
+    const caller = new AbortController();
+    await requestJson({ ...REQ, signal: caller.signal });
+    caller.abort();
+    assert.equal(attempts[0].init.signal.aborted, true, "the caller's abort did not reach the request");
+
+    const none = scriptFetch([OK_BODY]);
+    await assert.rejects(requestJson({ ...REQ, signal: AbortSignal.abort() }));
+    assert.equal(none.length, 0);
+
+    const slow = scriptFetch([OK_BODY]);
+    await requestJson({ ...REQ, defaultTimeoutSec: 1, signal: new AbortController().signal });
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.equal(slow[0].init.signal.reason?.name, "TimeoutError", "the deadline no longer aborts the request");
+  } finally {
+    AbortSignal.any = any;
+  }
 });

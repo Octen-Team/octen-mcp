@@ -199,3 +199,98 @@ test("progress is sent per poll only when sendProgress is present, and a throwin
   assert.ok(!out.isError);
   assert.match(textOf(out), /Answer text/);
 });
+
+// ---- search_agent -------------------------------------------------------
+
+const QUEUED = { request_id: "20261016092031207H5RC2LJ9ZB", task_id: TASK_ID, tier: "low", status: "queued", created_at: 1793608547 };
+const INFLIGHT_MSG = "Too many agent tasks in progress for this account. Wait for running tasks to finish before submitting more.";
+const MAYBE_CREATED = /may have been created and billed, but no task_id came back/;
+
+test("defaults to tier low and sends query as one user message", async () => {
+  const s = scriptAgent({ post: [[200, QUEUED]], get: [[200, task()]] });
+  await agent.handleSearchAgent({ query: "Who won?" });
+  assert.equal(s.posts().length, 1);
+  assert.ok(s.posts()[0].url.endsWith("/v1/agent"));
+  assert.deepEqual(s.posts()[0].body, { messages: [{ role: "user", content: "Who won?" }], tier: "low" });
+});
+
+test("tier, response_format and previous_task_id pass through unchanged", async () => {
+  const response_format = { type: "json_schema", schema: { type: "object", properties: { a: { type: "string" } }, required: ["a"] } };
+  const s = scriptAgent({ post: [[200, QUEUED]], get: [[200, task()]] });
+  await agent.handleSearchAgent({ query: "q", tier: "high", response_format, previous_task_id: "agent-prev" });
+  assert.deepEqual(s.posts()[0].body,
+    { messages: [{ role: "user", content: "q" }], tier: "high", response_format, previous_task_id: "agent-prev" });
+  assert.ok(!("stream" in s.posts()[0].body));
+});
+
+test("a POST that may have reached the API is not retried and warns about double billing", async () => {
+  const reset = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }) });
+  const cases = {
+    "reset after send": reset,
+    "200 with an unreadable body": { status: 200, bodyError: Object.assign(new TypeError("terminated"), { cause: { code: "UND_ERR_SOCKET" } }) },
+    "502 that is not Octen's": [502, { error: "bad gateway" }],
+  };
+  for (const [name, r] of Object.entries(cases)) {
+    const s = scriptAgent({ post: [r, [200, QUEUED]], get: [[200, task()]] });
+    const out = await agent.handleSearchAgent({ query: "q" });
+    assert.equal(s.posts().length, 1, `${name}: retried a POST that may have created a task`);
+    assert.equal(out.isError, true, name);
+    assert.match(textOf(out), MAYBE_CREATED, name);
+  }
+});
+
+test("an envelope error means no task was created", async () => {
+  scriptAgent({ post: [[400, envelope(400, "Param tier is invalid.")]] });
+  let out = await agent.handleSearchAgent({ query: "q" });
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /Param tier is invalid\./);
+  assert.doesNotMatch(textOf(out), MAYBE_CREATED);
+
+  scriptAgent({ post: [[500, envelope(500, "Internal error")]] });
+  out = await agent.handleSearchAgent({ query: "q" });
+  assert.match(textOf(out), /No task was created; it is safe to retry\./);
+  assert.doesNotMatch(textOf(out), MAYBE_CREATED);
+});
+
+test("the in-flight limit 429 suggests fetching existing tasks", async () => {
+  scriptAgent({ post: [[429, envelope(429, INFLIGHT_MSG)]] });
+  const text = textOf(await agent.handleSearchAgent({ query: "q" }));
+  assert.ok(text.includes(INFLIGHT_MSG));
+  assert.match(text, /Fetch the tasks already submitted with search_agent_result before starting another\./);
+});
+
+test("a QPS 429 is relayed verbatim without the in-flight hint", async () => {
+  scriptAgent({ post: [[429, envelope(429, "Exceeding the rate limit.")]] });
+  const text = textOf(await agent.handleSearchAgent({ query: "q" }));
+  assert.match(text, /Exceeding the rate limit\./);
+  assert.doesNotMatch(text, /already submitted/);
+});
+
+test("previous_task_id 400 is relayed verbatim", async () => {
+  scriptAgent({ post: [[400, envelope(400, "Param previous_task_id must refer to a succeeded task.")]] });
+  const out = await agent.handleSearchAgent({ query: "q", previous_task_id: "agent-running" });
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /Param previous_task_id must refer to a succeeded task\./);
+});
+
+test("after a successful POST every exit carries the task_id and the do-not-resubmit line", async () => {
+  const exits = {
+    running: { get: [[200, running()]], resubmit: true },
+    unauthorized: { get: [[401, envelope(401, "Invalid API key.")]], resubmit: true },
+    failed: { get: [[200, task({ status: "failed", choices: undefined, error: { code: "AGENT_FAILED", message: "x" } })]], resubmit: false },
+  };
+  for (const [name, e] of Object.entries(exits)) {
+    scriptAgent({ post: [[200, QUEUED]], get: e.get });
+    const text = textOf(await agent.handleSearchAgent({ query: "q" }));
+    assert.match(text, new RegExp(TASK_ID), name);
+    if (e.resubmit) assert.match(text, /Do not call search_agent again/, name);
+  }
+});
+
+test("a fast task answers within one call", async () => {
+  const s = scriptAgent({ post: [[200, QUEUED]], get: [[200, task()]] });
+  const out = await agent.handleSearchAgent({ query: "q" });
+  assert.ok(!out.isError);
+  assert.match(textOf(out), /Answer text/);
+  assert.equal(s.posts().length, 1);
+});

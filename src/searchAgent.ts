@@ -31,6 +31,97 @@ const DO_NOT_RESUBMIT = "Do not call search_agent again for the same question: t
 
 const READ_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;
 
+const MAYBE_CREATED =
+  "The task may have been created and billed, but no task_id came back. Do not retry automatically; " +
+  "if you retry, tell the user first that this may bill a second task.";
+const INFLIGHT_MARK = "Too many agent tasks in progress";
+
+export const searchAgentTool: Tool = {
+  name: "search_agent",
+  title: "Search Agent",
+  annotations: { title: "Search Agent", ...READ_ANNOTATIONS, idempotentHint: false },
+  description:
+    "Ask a question that needs several searches and page reads; an agent plans the searches, reads the pages and " +
+    "returns a cited answer (Markdown, or JSON in your schema). For a single lookup, `search` is faster and cheaper.\n\n" +
+    "Billed per task by tier: low $0.05 (about 20s), medium $0.2 (about 1–2 min), high $0.5 (several minutes, " +
+    "deepest). auto is billed by actual usage and can cost more than high; it needs a balance of at least $5 " +
+    "(other tiers $1). Start with low and raise the tier only for hard questions.\n\n" +
+    "Waits up to 45 seconds. If the task is not done by then you get its task_id: fetch the answer with " +
+    "search_agent_result, and never call search_agent again for the same question, which bills a new task.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: { type: "string", minLength: 1, description: "The question. For a follow-up, only the new question." },
+      tier: {
+        type: "string", enum: ["auto", "low", "medium", "high"], default: "low",
+        description: "Search depth, cost and time rise from low to high. Default low.",
+      },
+      response_format: {
+        type: "object",
+        description: "Optional. {type: \"json_schema\", schema: {...}} returns JSON matching the schema; the schema " +
+          "must be an object whose top-level type is \"object\". Default is a Markdown answer.",
+        properties: {
+          type: { type: "string", enum: ["text", "json_schema"] },
+          schema: { type: "object" },
+        },
+      },
+      previous_task_id: {
+        type: "string",
+        description: "To ask a follow-up, the task_id of an earlier task that succeeded. A task still running " +
+          "cannot be followed up: get its answer with search_agent_result first.",
+      },
+    },
+    required: ["query"],
+  },
+};
+
+export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: HandlerContext): Promise<CallToolResult> {
+  const startedAt = Date.now();
+  const query = typeof rawArgs.query === "string" ? rawArgs.query : "";
+  if (!query.trim()) return errorResult("`query` must be a non-empty question.");
+  const apiKey = ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
+  if (!apiKey) return errorResult(missingKeyMessage(ctx));
+
+  const tier = typeof rawArgs.tier === "string" ? rawArgs.tier : "low";
+  const body: Record<string, unknown> = { messages: [{ role: "user", content: query }], tier };
+  if (rawArgs.response_format !== undefined) body.response_format = rawArgs.response_format;
+  if (rawArgs.previous_task_id !== undefined) body.previous_task_id = rawArgs.previous_task_id;
+
+  let resp: Response;
+  try {
+    resp = await requestJson({
+      apiKey, forward: ctx?.forward, signal: ctx?.signal,
+      method: "POST", path: "/v1/agent", body, label: LABEL,
+      timeoutSec: Math.max(1, Math.ceil((startedAt + timing.windowMs - Date.now()) / 1000)),
+      defaultTimeoutSec: 45, canRaiseTimeout: false, retry: "write",
+    });
+  } catch (e) {
+    if (!(e instanceof OctenHttpError)) throw e;
+    return errorResult(e.uncertain ? `${e.message}. ${MAYBE_CREATED}` : e.message);
+  }
+  let data: any;
+  try {
+    data = await resp.json();
+  } catch (e) {
+    // A torn body after the POST says nothing about whether the task exists.
+    return errorResult(`${bodyReadFailure(LABEL, resp, e)}. ${MAYBE_CREATED}`);
+  }
+  if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string") {
+    return waitForTask(data.task_id, { ...ctx, apiKey }, startedAt, { submitted: true, tier: data.tier ?? tier });
+  }
+  if (isOctenEnvelope(data) && typeof data.code === "number" && resp.status >= 400) {
+    // An Octen error answer means the task was not created (the API marks a failed create as rejected).
+    const msg = String(data.msg ?? "(no msg)");
+    const text = `${LABEL}: code=${data.code} msg=${msg} request_id=${data.request_id}`;
+    if (resp.status === 429 && msg.includes(INFLIGHT_MARK)) {
+      return errorResult(`${text}\nFetch the tasks already submitted with search_agent_result before starting another.`);
+    }
+    return errorResult(resp.status >= 500 ? `${text}\nNo task was created; it is safe to retry.` : text);
+  }
+  // A redirect, a proxy's 5xx, or a 2xx without a task: the task may exist.
+  return errorResult(`${nonEnvelopeFailure(LABEL, resp, data) ?? `${LABEL}: HTTP ${resp.status}`}. ${MAYBE_CREATED}`);
+}
+
 export const searchAgentResultTool: Tool = {
   name: "search_agent_result",
   title: "Search Agent result",

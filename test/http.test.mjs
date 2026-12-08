@@ -382,3 +382,27 @@ test("requestJson without a signal is not cancelled by anything but its deadline
   await requestJson(REQ);
   assert.equal(attempts[0].init.signal.aborted, false);
 });
+
+// Node 20.0–20.2 lack AbortSignal.any, and engines (>=18.17) admits them.
+test("without AbortSignal.any the caller signal and the deadline still combine", async () => {
+  const any = AbortSignal.any;
+  AbortSignal.any = undefined;
+  try {
+    const attempts = scriptFetch([OK_BODY]);
+    const caller = new AbortController();
+    await requestJson({ ...REQ, signal: caller.signal });
+    caller.abort();
+    assert.equal(attempts[0].init.signal.aborted, true, "the caller's abort did not reach the request");
+
+    const none = scriptFetch([OK_BODY]);
+    await assert.rejects(requestJson({ ...REQ, signal: AbortSignal.abort() }));
+    assert.equal(none.length, 0);
+
+    const slow = scriptFetch([OK_BODY]);
+    await requestJson({ ...REQ, defaultTimeoutSec: 1, signal: new AbortController().signal });
+    await new Promise((r) => setTimeout(r, 1100));
+    assert.equal(slow[0].init.signal.reason?.name, "TimeoutError", "the deadline no longer aborts the request");
+  } finally {
+    AbortSignal.any = any;
+  }
+});

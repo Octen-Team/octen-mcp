@@ -506,6 +506,17 @@ export function isOctenEnvelope(data: unknown): boolean {
   return typeof id === "string" && id !== "";
 }
 
+/** AbortSignal.any is missing on Node 20.0–20.2, which `engines` (>=18.17) admits. */
+function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (typeof AbortSignal.any === "function") return AbortSignal.any(signals);
+  const ac = new AbortController();
+  for (const s of signals) {
+    if (s.aborted) { ac.abort(s.reason); break; }
+    s.addEventListener("abort", () => ac.abort(s.reason), { once: true });
+  }
+  return ac.signal;
+}
+
 export function bodyReadFailure(label: string, resp: Response, e: unknown): string {
   // No id in these messages, verified rather than assumed: the only id worth
   // putting in front of a user is one Octen can actually look up, and for a
@@ -769,7 +780,7 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
   // higher threshold, the "tool call that never returns" this module exists to
   // prevent.
   const timeout = AbortSignal.timeout(effectiveTimeoutSec * 1000);
-  const deadline = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout;
+  const deadline = opts.signal ? anySignal([timeout, opts.signal]) : timeout;
   const callStarted = Date.now();
 
   // Two attempts: the second exists for the keep-alive race, where the origin

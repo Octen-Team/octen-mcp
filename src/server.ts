@@ -221,6 +221,8 @@ export function createOctenServer(opts: CreateServerOptions): Server {
     ...(opts.tools ?? []),
     ...(opts.toolsets ?? []).flatMap((g) => TOOL_GROUPS[g]),
   ]);
+  // A billed submit is useless without the tool that reads its answer back.
+  if (wanted.has(searchAgentTool.name)) wanted.add(searchAgentResultTool.name);
   const selected = enabledTools
     .filter((t) => !narrowed || wanted.has(t.name))
     .filter((t) => !readOnly || !WRITE_TOOL_NAMES.includes(t.name))

@@ -154,6 +154,39 @@ test("GET 401 stops at once and keeps the task_id", async () => {
   assert.match(textOf(out), /task_id agent-7f3c/);
 });
 
+// A hop in front of the API can answer 404 with a code and the request_id but in its own words.
+test("a 404 that is not the API's own task-not-found keeps the task_id and the do-not-resubmit line", async () => {
+  scriptAgent({ get: [[404, { code: 404, message: "Not Found", request_id: "20261208000000000ABCDEFGHIJ" }]] });
+  const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /task_id agent-7f3c/);
+  assert.match(textOf(out), /Do not call search_agent again/);
+  assert.doesNotMatch(textOf(out), /does not exist or has expired/);
+});
+
+test("a task_id that cannot be URL-encoded is refused as invalid, not thrown", async () => {
+  const s = scriptAgent({ get: [[200, task()]] });
+  const out = await agent.handleSearchAgentResult({ task_id: "agent-\uD800" });
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /Invalid task_id/);
+  assert.equal(s.calls.length, 0);
+});
+
+test("a missing API key is reported per transport and nothing is sent", async () => {
+  const s = scriptAgent({ post: [[200, task()]], get: [[200, task()]] });
+  for (const call of [() => agent.handleSearchAgent({ query: "q" }, { transport: "http" }),
+                      () => agent.handleSearchAgentResult({ task_id: TASK_ID }, { transport: "http" })]) {
+    assert.match(textOf(await call()), /No API key on this request/);
+  }
+  const saved = process.env.OCTEN_API_KEY;
+  delete process.env.OCTEN_API_KEY;
+  try {
+    assert.match(textOf(await agent.handleSearchAgent({ query: "q" })), /OCTEN_API_KEY env var is not set/);
+    assert.match(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), /OCTEN_API_KEY env var is not set/);
+  } finally { process.env.OCTEN_API_KEY = saved; }
+  assert.equal(s.calls.length, 0);
+});
+
 test("an Octen 4xx other than 404 keeps the task_id and never says the task expired", async () => {
   for (const code of [400, 401, 403]) {
     scriptAgent({ get: [[code, envelope(code, "Refused.")]] });
@@ -399,6 +432,9 @@ test("a POST that may have reached the API is not retried and warns about double
     "502 that is not Octen's": [502, { error: "bad gateway" }],
     "503 from a hop that keeps the request_id": [503, { code: 503, message: "upstream timeout", request_id: "20261208000000000ABCDEFGHIJ" }],
     "500 with code 0": [500, { code: 0, msg: "success", request_id: "20261208000000000ABCDEFGHIJ" }],
+    "200 envelope with code 0 and no task_id": [200, { code: 0, msg: "ok", request_id: "20261208000000000ABCDEFGHIJ" }],
+    "200 envelope with an error code and no task_id": [200, { code: 7, msg: "x", request_id: "20261208000000000ABCDEFGHIJ" }],
+    "200 with a task_id that cannot be URL-encoded": [200, { ...QUEUED, task_id: "agent-\uD800" }],
   };
   for (const [name, r] of Object.entries(cases)) {
     const s = scriptAgent({ post: [r, [200, QUEUED]], get: [[200, task()]] });

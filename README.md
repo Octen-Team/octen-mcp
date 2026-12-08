@@ -285,13 +285,15 @@ https://mcp.octen.ai/mcp?tools=search,extract
 ```
 
 Clients load every advertised tool's full schema into the model's context, so
-narrowing the set is a real saving when you only need one or two. An unknown
+narrowing the set is a real saving when you only need one or two. Naming
+`search_agent` also serves `search_agent_result`, which reads its answer. An unknown
 name is refused with a `400` listing the valid ones, rather than a connection
 that quietly comes up short.
 
 `?toolsets=search`, `?toolsets=monitor` or `?toolsets=agent` selects a whole group (with `tools`,
 the union of both). `?read_only=true` hides every tool that changes anything,
-and `monitor_preview`, even if named. Under stdio the same switches are the
+and `monitor_preview`, even if named. The search tools, `search_agent` included, stay
+available and are billed as usual. Under stdio the same switches are the
 `OCTEN_TOOLSETS` and `OCTEN_READ_ONLY` environment variables.
 
 ## Run it locally instead

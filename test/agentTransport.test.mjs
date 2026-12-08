@@ -31,6 +31,39 @@ async function untilFirstGet(up) {
   assert.equal(up.gets, 1, "the first GET never arrived");
 }
 
+test("HTTP: search_agent and search_agent_result reach the API with the caller's key and forwarded headers", async () => {
+  const seen = [];
+  const up = { server: http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      seen.push({ method: req.method, url: req.url, key: req.headers["x-api-key"], realIp: req.headers["x-real-ip"], body });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(req.method === "POST" ? { ...RUNNING, status: "queued", tier: "low" } : DONE));
+    });
+  }) };
+  await new Promise((r) => up.server.listen(0, r));
+  const srv = await startHttp({ OCTEN_API_URL: `http://127.0.0.1:${up.server.address().port}`, OCTEN_API_KEY: "ENV-KEY" });
+  try {
+    const call = async (name, args) => {
+      const res = await fetch(`http://127.0.0.1:${srv.port}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "x-api-key": "per-request-key" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const text = await res.text();
+      const data = text.split("\n").filter((l) => l.startsWith("data: ")).pop();
+      return JSON.parse(data ? data.slice(6) : text).result.content.map((c) => c.text).join("\n");
+    };
+    assert.match(await call("search_agent", { query: "Who won?" }), /^Submitted · tier low · task_id agent-1/);
+    assert.match(await call("search_agent_result", { task_id: "agent-1" }), /done/);
+    assert.deepEqual(seen.map((r) => [r.method, r.url, r.key]),
+      [["POST", "/v1/agent", "per-request-key"], ["GET", "/v1/agent/agent-1", "per-request-key"]]);
+    assert.deepEqual(JSON.parse(seen[0].body), { messages: [{ role: "user", content: "Who won?" }], tier: "low" });
+    for (const r of seen) assert.ok(r.realIp, `${r.method} lost the forwarded client address`);
+  } finally { srv.stop(); up.server.close(); }
+});
+
 test("HTTP: closing the connection stops the polling", async () => {
   const up = await upstream();
   const srv = await startHttp({ OCTEN_API_URL: up.url });

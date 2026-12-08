@@ -151,7 +151,8 @@ export async function handleSearchAgentResult(rawArgs: Record<string, unknown>, 
 
 /** `.` and `..` survive encoding and would resolve to another route; `/` would reach a sub-path. */
 function validTaskId(id: string): boolean {
-  return id.trim() !== "" && id !== "." && id !== ".." && !id.includes("/");
+  if (id.trim() === "" || id === "." || id === ".." || id.includes("/")) return false;
+  try { encodeURIComponent(id); return true; } catch { return false; } // a lone surrogate throws
 }
 
 type Fetched =
@@ -185,7 +186,9 @@ async function fetchTask(taskId: string, ctx: HandlerContext, apiKey: string, re
   }
   if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string") return { kind: "task", task: data };
   if (isOctenEnvelope(data) && typeof data.code === "number") {
-    return settled(`${LABEL}: code=${data.code} msg=${data.msg ?? "(no msg)"} request_id=${data.request_id}`, true);
+    // Only the API's own error carries a msg; a hop's 404 says nothing about the task.
+    const octen = data.code !== 0 && typeof data.msg === "string";
+    return settled(`${LABEL}: code=${data.code} msg=${data.msg ?? data.message ?? "(no msg)"} request_id=${data.request_id}`, octen);
   }
   return settled(nonEnvelopeFailure(LABEL, resp, data) ?? `${LABEL}: HTTP ${resp.status}`);
 }

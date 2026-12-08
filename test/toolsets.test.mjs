@@ -45,6 +45,15 @@ test("HTTP: default, toolsets and their union with tools", async () => {
   } finally { srv.stop(); }
 });
 
+// A billed submit with no way to read the answer back would invite a second submit.
+test("HTTP: naming search_agent also serves search_agent_result", async () => {
+  const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: SECRET });
+  try {
+    assert.deepEqual((await names(srv.port, "?tools=search,search_agent")).sort(), ["search", "search_agent", "search_agent_result"]);
+    assert.deepEqual(await names(srv.port, "?tools=search_agent_result"), ["search_agent_result"]);
+  } finally { srv.stop(); }
+});
+
 test("HTTP: read_only lists no write tool and no preview, and refuses calls to them", async () => {
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: SECRET });
   try {

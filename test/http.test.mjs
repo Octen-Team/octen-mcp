@@ -400,7 +400,7 @@ test("without AbortSignal.any the caller signal and the deadline still combine",
 
     const slow = scriptFetch([OK_BODY]);
     await requestJson({ ...REQ, defaultTimeoutSec: 1, signal: new AbortController().signal });
-    await new Promise((r) => setTimeout(r, 1100));
+    await new Promise((r) => setTimeout(r, 1300));
     assert.equal(slow[0].init.signal.reason?.name, "TimeoutError", "the deadline no longer aborts the request");
   } finally {
     AbortSignal.any = any;

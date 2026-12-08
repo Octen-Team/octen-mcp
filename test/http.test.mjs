@@ -383,6 +383,15 @@ test("requestJson without a signal is not cancelled by anything but its deadline
   assert.equal(attempts[0].init.signal.aborted, false);
 });
 
+// 16.1 * 1000 is 16100.000000000002, and AbortSignal.timeout rejects non-integers.
+test("a timeoutSec in tenths whose milliseconds are not an exact integer still runs", async () => {
+  for (const timeoutSec of [16.1, 32.2, 32.3, 32.7]) {
+    const attempts = scriptFetch([OK_BODY]);
+    await requestJson({ ...REQ, timeoutSec });
+    assert.equal(attempts.length, 1, `timeoutSec ${timeoutSec}`);
+  }
+});
+
 // Node 20.0–20.2 lack AbortSignal.any, and engines (>=18.17) admits them.
 test("without AbortSignal.any the caller signal and the deadline still combine", async () => {
   const any = AbortSignal.any;

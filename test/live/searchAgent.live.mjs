@@ -26,6 +26,7 @@ async function mcp(port, name, args) {
   const data = text.split("\n").filter((l) => l.startsWith("data: ")).pop();
   const msg = data ? JSON.parse(data.slice(6)) : JSON.parse(text);
   if (name === null) return msg.result.tools.map((t) => t.name);
+  if (msg.error) return { isError: true, blocks: [], text: `JSON-RPC error ${msg.error.code}: ${msg.error.message}` };
   const blocks = (msg.result?.content ?? []).map((c) => c.text);
   return { isError: msg.result?.isError === true, blocks, text: blocks.join("\n") };
 }

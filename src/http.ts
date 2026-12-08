@@ -779,7 +779,8 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
   // per attempt would let a 30s timeout run for 60s — reintroducing, at a
   // higher threshold, the "tool call that never returns" this module exists to
   // prevent.
-  const timeout = AbortSignal.timeout(effectiveTimeoutSec * 1000);
+  // Tenths such as 16.1 do not scale to whole milliseconds, which this call rejects.
+  const timeout = AbortSignal.timeout(Math.round(effectiveTimeoutSec * 1000));
   const deadline = opts.signal ? anySignal([timeout, opts.signal]) : timeout;
   const callStarted = Date.now();
 

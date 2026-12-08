@@ -154,6 +154,40 @@ test("GET 401 stops at once and keeps the task_id", async () => {
   assert.match(textOf(out), /task_id agent-7f3c/);
 });
 
+test("an Octen 4xx other than 404 keeps the task_id and never says the task expired", async () => {
+  for (const code of [400, 401, 403]) {
+    scriptAgent({ get: [[code, envelope(code, "Refused.")]] });
+    const text = textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID }));
+    assert.match(text, /task_id agent-7f3c/, `${code}`);
+    assert.match(text, /Do not call search_agent again/, `${code}`);
+    assert.doesNotMatch(text, /does not exist or has expired/, `${code}`);
+  }
+});
+
+test("a queued task is polled like a running one", async () => {
+  let s = scriptAgent({ get: [[200, running("queued")], [200, running()], [200, task()]] });
+  let out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.equal(s.gets().length, 3);
+  assert.match(textOf(out), /Answer text/);
+
+  scriptAgent({ get: [[200, running("queued")]] });
+  out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+  assert.ok(!out.isError);
+  assert.match(textOf(out), /^Still running \(status queued\)/);
+});
+
+// The window must stay under the MCP SDK's 60s default request timeout and match the 45s the text promises.
+test("the default window is 45s with a 3s interval, as the tool text says", async () => {
+  const d = agent._setAgentTimingForTests();
+  agent._setAgentTimingForTests({ windowMs: 200, intervalMs: 20 });
+  assert.deepEqual(d, { windowMs: 45_000, intervalMs: 3_000 });
+  assert.ok(d.windowMs < 60_000);
+  assert.match(agent.searchAgentResultTool.description, /Waits up to 45 seconds/);
+  assert.match(agent.searchAgentTool.description, /waits up to 45 seconds/);
+  scriptAgent({ post: [[200, { request_id: "r", task_id: TASK_ID, tier: "low", status: "queued" }]] });
+  assert.match(textOf(await agent.handleSearchAgent({ query: "q" })), /Each call waits up to 45 seconds\./);
+});
+
 // A misrouted deployment answers with a plain 404 (seen with /monitors, 2026-12-03); polling it would never end.
 test("a permanent 4xx without an Octen envelope ends the wait at once", async () => {
   const cases = {
@@ -363,6 +397,8 @@ test("a POST that may have reached the API is not retried and warns about double
     "reset after send": reset,
     "200 with an unreadable body": { status: 200, bodyError: Object.assign(new TypeError("terminated"), { cause: { code: "UND_ERR_SOCKET" } }) },
     "502 that is not Octen's": [502, { error: "bad gateway" }],
+    "503 from a hop that keeps the request_id": [503, { code: 503, message: "upstream timeout", request_id: "20261208000000000ABCDEFGHIJ" }],
+    "500 with code 0": [500, { code: 0, msg: "success", request_id: "20261208000000000ABCDEFGHIJ" }],
   };
   for (const [name, r] of Object.entries(cases)) {
     const s = scriptAgent({ post: [r, [200, QUEUED]], get: [[200, task()]] });

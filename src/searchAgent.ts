@@ -14,9 +14,10 @@ const LABEL = "Octen Search Agent";
 const DEFAULT_TIMING = { windowMs: 45_000, intervalMs: 3_000 };
 let timing = { ...DEFAULT_TIMING };
 
-/** Tests shrink the window; no argument restores the defaults. */
-export function _setAgentTimingForTests(t?: { windowMs: number; intervalMs: number }): void {
+/** Tests shrink the window; no argument restores the defaults. Returns the timing now in force. */
+export function _setAgentTimingForTests(t?: { windowMs: number; intervalMs: number }): { windowMs: number; intervalMs: number } {
   timing = t ? { ...t } : { ...DEFAULT_TIMING };
+  return { ...timing };
 }
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
@@ -107,13 +108,15 @@ export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: 
     ].join("\n") }] };
   }
   if (isOctenEnvelope(data) && typeof data.code === "number" && resp.status >= 400) {
-    // An Octen error answer means the task was not created (the API marks a failed create as rejected).
-    const msg = String(data.msg ?? "(no msg)");
+    // Only the API's own error (non-zero code and a msg) proves no task was created; a hop may answer after forwarding.
+    const octen = data.code !== 0 && typeof data.msg === "string";
+    const msg = String(data.msg ?? data.message ?? "(no msg)");
     const text = `${LABEL}: code=${data.code} msg=${msg} request_id=${data.request_id}`;
     if (resp.status === 429 && msg.includes(INFLIGHT_MARK)) {
       return errorResult(`${text}\nFetch the tasks already submitted with search_agent_result before starting another.`);
     }
-    return errorResult(resp.status >= 500 ? `${text}\nNo task was created; it is safe to retry.` : text);
+    if (resp.status < 500) return errorResult(text);
+    return errorResult(octen ? `${text}\nNo task was created; it is safe to retry.` : `${text}. ${MAYBE_CREATED}`);
   }
   // A redirect, a proxy's 5xx, or a 2xx without a task: the task may exist.
   return errorResult(`${nonEnvelopeFailure(LABEL, resp, data) ?? `${LABEL}: HTTP ${resp.status}`}. ${MAYBE_CREATED}`);

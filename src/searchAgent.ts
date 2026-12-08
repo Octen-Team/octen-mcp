@@ -38,10 +38,9 @@ export const searchAgentTool: Tool = {
   description:
     "Ask a question that needs several searches and page reads; an agent plans the searches, reads the pages and " +
     "returns a cited answer (Markdown, or JSON in your schema). For a single lookup, `search` is faster and cheaper.\n\n" +
-    "Tier auto (the default) sets the depth for the question and is billed by actual usage, which can cost more " +
-    "than high; it needs a balance of at least $5. The fixed tiers are billed per task and need $1: low $0.05 " +
-    "(about 20s), medium $0.2 (about 1–2 min), high $0.5 (several minutes, deepest). Pick a fixed tier when the " +
-    "cost must be predictable.\n\n" +
+    "Tier auto (the default) sets the depth for the question and is billed by actual usage. The fixed tiers are " +
+    "billed per task: low $0.05, medium $0.2, high $0.5 (deepest). Pick a fixed tier when the cost must be " +
+    "predictable.\n\n" +
     "Returns a task_id right away; get the answer with search_agent_result, which waits up to 45 seconds per " +
     "call. Never call search_agent again for the same question: that bills a new task.",
   inputSchema: {
@@ -104,7 +103,7 @@ export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: 
     const t = data.tier ?? tier;
     return { content: [{ type: "text", text: [
       `Submitted · tier ${t} · task_id ${data.task_id}`,
-      `Call search_agent_result with this task_id to get the answer (${remainingHint(t)}). Each call waits up to 45 seconds.`,
+      "Call search_agent_result with this task_id to get the answer. Each call waits up to 45 seconds.",
       DO_NOT_RESUBMIT,
     ].join("\n") }] };
   }
@@ -257,12 +256,6 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
   return stillRunning(taskId, startedAt, status, tier, lastError);
 }
 
-function remainingHint(tier: string | undefined): string {
-  if (tier === "low") return "low usually takes about 20 seconds";
-  if (tier === "medium") return "medium usually takes about 1–2 minutes";
-  return "it may take several minutes";
-}
-
 function stillRunning(
   taskId: string, startedAt: number, status: string | undefined, tier: string | undefined, lastError: string | undefined,
 ): CallToolResult {
@@ -272,7 +265,7 @@ function stillRunning(
       ? `Still running (status ${status}) after ${secs}s${tier ? ` · tier ${tier}` : ""} · task_id ${taskId}`
       : `No result yet after ${secs}s · task_id ${taskId}`,
     ...(lastError ? [`Last check failed: ${lastError}`] : []),
-    `Call search_agent_result with this task_id to get the answer (${remainingHint(tier)}).`,
+    "Call search_agent_result with this task_id to get the answer.",
     DO_NOT_RESUBMIT,
   ];
   return { content: [{ type: "text", text: lines.join("\n") }] };

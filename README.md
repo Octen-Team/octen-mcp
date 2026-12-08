@@ -413,10 +413,8 @@ bills, a new task; if a submit fails without returning a `task_id`, the task may
 still have been created, so it is not retried automatically.
 
 **Tiers.** `auto` (the default, as in the API) sets the depth for each question
-and is billed by actual usage, which can cost more than `high`. `low` (about 20
-seconds), `medium` (about 1–2 minutes) and `high` (several minutes, the deepest)
-are billed per task; pass one when the cost must be predictable. Submitting
-needs an account balance of at least $5 for `auto`, or $1 for a fixed tier.
+and is billed by actual usage. `low`, `medium` and `high` (the deepest) are
+billed per task; pass one when the cost must be predictable.
 
 **Follow-ups.** Pass the `task_id` of a task that succeeded as
 `previous_task_id`, with only the new question in `query`. A task that is still

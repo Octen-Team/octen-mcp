@@ -509,11 +509,23 @@ test("a 2xx submit with an unusable task_id is treated as possibly created", asy
   }
 });
 
-test("the submit line shows the tier the API resolved, with its wait hint", async () => {
+test("the submit line shows the tier the API resolved", async () => {
   scriptAgent({ post: [[200, { ...QUEUED, tier: "high" }]] });
   const text = textOf(await agent.handleSearchAgent({ query: "q", tier: "auto" }));
   assert.match(text, /^Submitted · tier high · /);
-  assert.match(text, /it may take several minutes/);
+});
+
+// Only what the public API reference states: its prices and that auto is billed by usage.
+const UNDOCUMENTED = /\$5|\$1\b|more than high|about \d|minutes|usually takes/;
+test("tool text makes no claims beyond the API reference", async () => {
+  assert.doesNotMatch(agent.searchAgentTool.description, UNDOCUMENTED);
+  assert.doesNotMatch(agent.searchAgentTool.inputSchema.properties.tier.description, UNDOCUMENTED);
+  for (const tier of ["low", "medium", "high", "auto"]) {
+    scriptAgent({ post: [[200, { ...QUEUED, tier }]] });
+    assert.doesNotMatch(textOf(await agent.handleSearchAgent({ query: "q", tier })), UNDOCUMENTED, tier);
+    scriptAgent({ get: [[200, { ...running(), tier }]] });
+    assert.doesNotMatch(textOf(await agent.handleSearchAgentResult({ task_id: TASK_ID })), UNDOCUMENTED, tier);
+  }
 });
 
 test("bad arguments are refused before any request", async () => {

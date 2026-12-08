@@ -175,11 +175,16 @@ async function fetchTask(taskId: string, ctx: HandlerContext, remainingMs: numbe
     if (!(e instanceof OctenHttpError)) throw e;
     return { kind: "transient", text: e.message };
   }
+  // A 4xx other than 408/429 will not change on the next poll, whatever its body.
+  const settled = (text: string): Fetched =>
+    resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429
+      ? { kind: "fatal", text, status: resp.status }
+      : { kind: "transient", text };
   let data: any;
   try {
     data = await resp.json();
   } catch (e) {
-    return { kind: "transient", text: bodyReadFailure(LABEL, resp, e) };
+    return settled(bodyReadFailure(LABEL, resp, e));
   }
   if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string") return { kind: "task", task: data };
   if (isOctenEnvelope(data) && typeof data.code === "number") {
@@ -188,7 +193,7 @@ async function fetchTask(taskId: string, ctx: HandlerContext, remainingMs: numbe
     if (resp.status === 429 || resp.status >= 500) return { kind: "transient", text };
     return { kind: "fatal", text, status: resp.status };
   }
-  return { kind: "transient", text: nonEnvelopeFailure(LABEL, resp, data) ?? `${LABEL}: HTTP ${resp.status}` };
+  return settled(nonEnvelopeFailure(LABEL, resp, data) ?? `${LABEL}: HTTP ${resp.status}`);
 }
 
 /** Resolves after `ms`, or as soon as `signal` aborts. */
@@ -231,12 +236,12 @@ export async function waitForTask(taskId: string, ctx: HandlerContext | undefine
       lastError = got.text;
     }
     if (progress) {
+      // Not awaited: a stalled transport must not hold the poll past its window or abort.
       const secs = Math.round((Date.now() - startedAt) / 1000);
-      try {
-        await progress(secs, `${status ?? "waiting"}, ${secs}s`);
-      } catch {
+      const send = progress;
+      Promise.resolve().then(() => send(secs, `${status ?? "waiting"}, ${secs}s`)).catch(() => {
         progress = undefined; // the connection is gone; keep polling, stop reporting
-      }
+      });
     }
     if (Date.now() + timing.intervalMs >= closesAt) break;
     await sleep(timing.intervalMs, c.signal);

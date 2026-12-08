@@ -155,6 +155,31 @@ test("GET 401 stops at once and keeps the task_id", async () => {
   assert.match(textOf(out), /task_id agent-7f3c/);
 });
 
+// A misrouted deployment answers with a plain 404 (seen with /monitors, 2026-12-03); polling it would never end.
+test("a permanent 4xx without an Octen envelope ends the wait at once", async () => {
+  const cases = {
+    "404 text page": [{ status: 404, bodyError: new SyntaxError("Unexpected token '<'") }, /HTTP 404/],
+    "403 plain JSON": [[403, { error: "forbidden" }], /HTTP 403 — forbidden/],
+  };
+  for (const [name, [r, re]] of Object.entries(cases)) {
+    const s = scriptAgent({ get: [r, [200, task()]] });
+    const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });
+    assert.equal(s.gets().length, 1, `${name}: kept polling`);
+    assert.equal(out.isError, true, name);
+    assert.match(textOf(out), re, name);
+    assert.match(textOf(out), /task_id agent-7f3c/, name);
+  }
+});
+
+test("a progress send that never settles does not hold the call past the window", async () => {
+  scriptAgent({ get: [[200, running()]] });
+  const call = agent.handleSearchAgentResult({ task_id: TASK_ID }, { apiKey: "k", sendProgress: () => new Promise(() => {}) });
+  const hung = new Promise((r) => setTimeout(() => r("hung"), 2000));
+  const out = await Promise.race([call, hung]);
+  assert.notEqual(out, "hung", "the call waited on a stalled progress send");
+  assert.match(textOf(out), /Still running/);
+});
+
 test("404 says the task does not exist or has expired", async () => {
   scriptAgent({ get: [[404, envelope(404, "Task not found or expired.")]] });
   const out = await agent.handleSearchAgentResult({ task_id: TASK_ID });

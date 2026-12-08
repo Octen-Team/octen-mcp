@@ -60,7 +60,7 @@ function scriptAgent({ post = [], get = [] } = {}) {
 
 const textOf = (r) => r.content.map((c) => c.text).join("\n");
 
-test.beforeEach(() => agent._setAgentTimingForTests({ windowMs: 200, firstPollMs: 10, intervalMs: 20 }));
+test.beforeEach(() => agent._setAgentTimingForTests({ windowMs: 200, intervalMs: 20 }));
 
 // ---- search_agent_result ------------------------------------------------
 
@@ -128,6 +128,7 @@ test("still running after the window returns the task_id without error", async (
   assert.ok(!out.isError);
   assert.match(textOf(out), /Still running \(status running\) after \d+s · tier medium · task_id agent-7f3c/);
   assert.match(textOf(out), /Call search_agent_result with this task_id/);
+  assert.match(textOf(out), /Do not call search_agent again for the same question/);
 });
 
 test("GET 429 and 5xx keep polling", async () => {
@@ -273,24 +274,15 @@ test("previous_task_id 400 is relayed verbatim", async () => {
   assert.match(textOf(out), /Param previous_task_id must refer to a succeeded task\./);
 });
 
-test("after a successful POST every exit carries the task_id and the do-not-resubmit line", async () => {
-  const exits = {
-    running: { get: [[200, running()]], resubmit: true },
-    unauthorized: { get: [[401, envelope(401, "Invalid API key.")]], resubmit: true },
-    failed: { get: [[200, task({ status: "failed", choices: undefined, error: { code: "AGENT_FAILED", message: "x" } })]], resubmit: false },
-  };
-  for (const [name, e] of Object.entries(exits)) {
-    scriptAgent({ post: [[200, QUEUED]], get: e.get });
-    const text = textOf(await agent.handleSearchAgent({ query: "q" }));
-    assert.match(text, new RegExp(TASK_ID), name);
-    if (e.resubmit) assert.match(text, /Do not call search_agent again/, name);
-  }
-});
-
-test("a fast task answers within one call", async () => {
-  const s = scriptAgent({ post: [[200, QUEUED]], get: [[200, task()]] });
-  const out = await agent.handleSearchAgent({ query: "q" });
+// The hosted edge recycles connections about every 245s (probe 2026-12-08), so
+// the billed submit returns at once instead of holding the call open.
+test("a successful POST returns the task_id at once without polling", async () => {
+  const s = scriptAgent({ post: [[200, { ...QUEUED, tier: "medium" }]], get: [[200, task()]] });
+  const out = await agent.handleSearchAgent({ query: "q", tier: "medium" });
+  assert.equal(s.gets().length, 0, "polled after submitting");
   assert.ok(!out.isError);
-  assert.match(textOf(out), /Answer text/);
-  assert.equal(s.posts().length, 1);
+  const text = textOf(out);
+  assert.match(text, new RegExp(`^Submitted · tier medium · task_id ${TASK_ID}`));
+  assert.match(text, /Call search_agent_result with this task_id to get the answer/);
+  assert.match(text, /Do not call search_agent again for the same question/);
 });

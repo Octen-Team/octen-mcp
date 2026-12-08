@@ -3,10 +3,10 @@
  * (https://docs.octen.ai/api-reference/post-search-agent): POST /v1/agent
  * submits a task, GET /v1/agent/{task_id} reads it.
  *
- * A call waits a bounded window (under the 60s default request timeout of
- * MCP clients) and polls; past it the task_id comes back instead. Once a task
- * exists, every exit carries its id: a model that sees an error without one
- * resubmits, and each submission is billed.
+ * Submitting returns the task_id at once: a billed call held open can be cut
+ * by a proxy that recycles connections, losing the id. Reading the task waits
+ * a bounded window (under the 60s default request timeout of MCP clients) and
+ * polls; a cut read is free to retry.
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -18,11 +18,11 @@ import { errorResult } from "./search.js";
 
 const LABEL = "Octen Search Agent";
 
-const DEFAULT_TIMING = { windowMs: 45_000, firstPollMs: 2_000, intervalMs: 3_000 };
+const DEFAULT_TIMING = { windowMs: 45_000, intervalMs: 3_000 };
 let timing = { ...DEFAULT_TIMING };
 
 /** Tests shrink the window; no argument restores the defaults. */
-export function _setAgentTimingForTests(t?: { windowMs: number; firstPollMs: number; intervalMs: number }): void {
+export function _setAgentTimingForTests(t?: { windowMs: number; intervalMs: number }): void {
   timing = t ? { ...t } : { ...DEFAULT_TIMING };
 }
 
@@ -46,8 +46,8 @@ export const searchAgentTool: Tool = {
     "Billed per task by tier: low $0.05 (about 20s), medium $0.2 (about 1–2 min), high $0.5 (several minutes, " +
     "deepest). auto is billed by actual usage and can cost more than high; it needs a balance of at least $5 " +
     "(other tiers $1). Start with low and raise the tier only for hard questions.\n\n" +
-    "Waits up to 45 seconds. If the task is not done by then you get its task_id: fetch the answer with " +
-    "search_agent_result, and never call search_agent again for the same question, which bills a new task.",
+    "Returns a task_id right away; get the answer with search_agent_result, which waits up to 45 seconds per " +
+    "call. Never call search_agent again for the same question: that bills a new task.",
   inputSchema: {
     type: "object",
     properties: {
@@ -76,7 +76,6 @@ export const searchAgentTool: Tool = {
 };
 
 export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: HandlerContext): Promise<CallToolResult> {
-  const startedAt = Date.now();
   const query = typeof rawArgs.query === "string" ? rawArgs.query : "";
   if (!query.trim()) return errorResult("`query` must be a non-empty question.");
   const apiKey = ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
@@ -92,7 +91,6 @@ export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: 
     resp = await requestJson({
       apiKey, forward: ctx?.forward, signal: ctx?.signal,
       method: "POST", path: "/v1/agent", body, label: LABEL,
-      timeoutSec: Math.max(1, Math.ceil((startedAt + timing.windowMs - Date.now()) / 1000)),
       defaultTimeoutSec: 45, canRaiseTimeout: false, retry: "write",
     });
   } catch (e) {
@@ -107,7 +105,12 @@ export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: 
     return errorResult(`${bodyReadFailure(LABEL, resp, e)}. ${MAYBE_CREATED}`);
   }
   if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string") {
-    return waitForTask(data.task_id, { ...ctx, apiKey }, startedAt, { submitted: true, tier: data.tier ?? tier });
+    const t = data.tier ?? tier;
+    return { content: [{ type: "text", text: [
+      `Submitted · tier ${t} · task_id ${data.task_id}`,
+      `Call search_agent_result with this task_id to get the answer (${remainingHint(t)}). Each call waits up to 45 seconds.`,
+      DO_NOT_RESUBMIT,
+    ].join("\n") }] };
   }
   if (isOctenEnvelope(data) && typeof data.code === "number" && resp.status >= 400) {
     // An Octen error answer means the task was not created (the API marks a failed create as rejected).
@@ -146,7 +149,7 @@ export async function handleSearchAgentResult(rawArgs: Record<string, unknown>, 
   }
   const apiKey = ctx ? ctx.apiKey : process.env.OCTEN_API_KEY;
   if (!apiKey) return errorResult(missingKeyMessage(ctx));
-  return waitForTask(taskId, { ...ctx, apiKey }, Date.now(), { submitted: false });
+  return waitForTask(taskId, { ...ctx, apiKey }, Date.now());
 }
 
 /** `.` and `..` survive encoding and would resolve to another route; `/` would reach a sub-path. */
@@ -202,21 +205,15 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * Poll the task until it ends or the window closes. `submitted` marks a call
- * that created the task, so its exits also warn against resubmitting.
- */
-export async function waitForTask(
-  taskId: string, ctx: HandlerContext | undefined, startedAt: number, opts: { submitted: boolean; tier?: string },
-): Promise<CallToolResult> {
+/** Poll the task until it ends or the window closes. */
+export async function waitForTask(taskId: string, ctx: HandlerContext | undefined, startedAt: number): Promise<CallToolResult> {
   const c: HandlerContext = { ...ctx, apiKey: ctx?.apiKey ?? process.env.OCTEN_API_KEY };
   const closesAt = startedAt + timing.windowMs;
   let status: string | undefined;
-  let tier = opts.tier;
+  let tier: string | undefined;
   let lastError: string | undefined;
   let progress = c.sendProgress;
 
-  if (opts.submitted) await sleep(timing.firstPollMs, c.signal);
   while (!c.signal?.aborted) {
     const remaining = closesAt - Date.now();
     if (remaining <= 0) break;
@@ -229,7 +226,7 @@ export async function waitForTask(
       lastError = undefined;
     } else if (got.kind === "fatal") {
       const hint = got.status === 404 ? " The task_id does not exist or has expired." : "";
-      return errorResult(`${got.text}${hint} · task_id ${taskId}` + (opts.submitted ? `\n${DO_NOT_RESUBMIT}` : ""));
+      return errorResult(`${got.text}${hint} · task_id ${taskId}`);
     } else {
       lastError = got.text;
     }
@@ -244,24 +241,26 @@ export async function waitForTask(
     if (Date.now() + timing.intervalMs >= closesAt) break;
     await sleep(timing.intervalMs, c.signal);
   }
-  return stillRunning(taskId, startedAt, status, tier, lastError, opts.submitted);
+  return stillRunning(taskId, startedAt, status, tier, lastError);
+}
+
+function remainingHint(tier: string | undefined): string {
+  if (tier === "low") return "low usually takes about 20 seconds";
+  if (tier === "medium") return "medium usually takes about 1–2 minutes";
+  return "it may take several minutes";
 }
 
 function stillRunning(
-  taskId: string, startedAt: number, status: string | undefined, tier: string | undefined,
-  lastError: string | undefined, submitted: boolean,
+  taskId: string, startedAt: number, status: string | undefined, tier: string | undefined, lastError: string | undefined,
 ): CallToolResult {
   const secs = Math.round((Date.now() - startedAt) / 1000);
-  const hint = tier === "low" || tier === "medium"
-    ? "it usually needs about 1–2 more minutes"
-    : "it may take several more minutes";
   const lines = [
     status
       ? `Still running (status ${status}) after ${secs}s${tier ? ` · tier ${tier}` : ""} · task_id ${taskId}`
       : `No result yet after ${secs}s · task_id ${taskId}`,
     ...(lastError ? [`Last check failed: ${lastError}`] : []),
-    `Call search_agent_result with this task_id to get the answer (${hint}).`,
-    ...(submitted ? [DO_NOT_RESUBMIT] : []),
+    `Call search_agent_result with this task_id to get the answer (${remainingHint(tier)}).`,
+    DO_NOT_RESUBMIT,
   ];
   return { content: [{ type: "text", text: lines.join("\n") }] };
 }

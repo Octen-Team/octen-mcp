@@ -10,6 +10,7 @@
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, type HandlerContext } from "./http.js";
+import { jsonResponse } from "./output.js";
 import { formatMediaList, formatMediaItem } from "./search.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
@@ -239,6 +240,8 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
       (data.request_id ? ` request_id=${data.request_id}` : "")
     );
   }
+
+  if (ctx?.output === "json") return jsonResponse("Octen Extract", resp, data);
 
   // Format each result as readable markdown so the LLM can use it directly,
   // without a separate huge JSON dump (which previously made models reach for

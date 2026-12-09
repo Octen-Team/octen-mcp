@@ -28,6 +28,7 @@ import {
   postJson, OctenHttpError, bodyReadFailure, nonEnvelopeFailure, isOctenEnvelope, missingKeyMessage,
   type HandlerContext,
 } from "./http.js";
+import { jsonResponse } from "./output.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
 const DESIGN_SEARCH_TIMEOUT_SEC = 30;
@@ -378,6 +379,8 @@ export async function handleDesignSearch(rawArgs: Record<string, unknown>, ctx?:
   // and not a group that is empty.
   const outage = nonEnvelopeFailure("Octen Design Search", resp, data);
   if (outage) return errorResult(outage);
+
+  if (ctx?.output === "json") return jsonResponse("Octen Design Search", resp, data);
 
   // Each key is present only when its group was enabled. `data.specs` also
   // arrives on every response; the reference does not document it, so it is

@@ -8,6 +8,7 @@
  * {@link CreateServerOptions.getApiKey}: stdio serves one user whose key lives
  * in the environment; HTTP serves many keys, one per request.
  */
+import type { OutputFormat } from "./output.js";
 import { createRequire } from "node:module";
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -176,6 +177,8 @@ export interface CreateServerOptions {
    * per request, so a closure keeps one caller's address off another's call.
    */
   getForwardHeaders?: () => Record<string, string> | undefined;
+  /** `json` returns the API's JSON response from the search and agent tools; see {@link HandlerContext.output}. */
+  output?: OutputFormat;
   /**
    * Restrict this server instance to these tool names; omitted means all.
    *
@@ -268,6 +271,7 @@ export function createOctenServer(opts: CreateServerOptions): Server {
       transport: opts.transport,
       forward: opts.getForwardHeaders?.(),
       signal: extra.signal,
+      output: opts.output,
     };
     const progressToken = req.params._meta?.progressToken;
     if (progressToken !== undefined) {

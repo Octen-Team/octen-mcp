@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1] — 2026-12-09
+
+### Added
+
+- **`?output=json` on the HTTP transport.** The search tools, `search_agent`
+  and `search_agent_result` return the API's JSON response as their text
+  content instead of Markdown, so automation clients can map its fields. An
+  empty result is still the JSON response (its lists may be empty or absent);
+  errors, including a failed or cancelled Search Agent task, stay plain text;
+  a task still running when the wait ends is returned as last reported, so
+  check `status` (if that last check failed, it is a plain-text error);
+  monitor tools are unchanged. Without the parameter nothing changes. Any
+  value other than `json` or `text` is refused with a `400`.
+
 ## [0.11.0] — 2026-12-08
 
 ### Added

@@ -6,6 +6,7 @@ import {
   requestJson, OctenHttpError, bodyReadFailure, nonEnvelopeFailure, isOctenEnvelope, missingKeyMessage,
   type HandlerContext,
 } from "./http.js";
+import { jsonResult } from "./output.js";
 import { encodeId } from "./monitorApi.js";
 import { errorResult } from "./search.js";
 
@@ -100,6 +101,7 @@ export async function handleSearchAgent(rawArgs: Record<string, unknown>, ctx?: 
     return errorResult(`${bodyReadFailure(LABEL, resp, e)}. ${MAYBE_CREATED}`);
   }
   if (resp.status >= 200 && resp.status < 300 && typeof data?.task_id === "string" && validTaskId(data.task_id)) {
+    if (ctx?.output === "json") return jsonResult(data);
     const t = data.tier ?? tier;
     return { content: [{ type: "text", text: [
       `Submitted · tier ${t} · task_id ${data.task_id}`,
@@ -213,6 +215,7 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
   let status: string | undefined;
   let tier: string | undefined;
   let lastError: string | undefined;
+  let lastTask: unknown;
   let progress = c.sendProgress;
 
   while (!c.signal?.aborted) {
@@ -222,6 +225,11 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
     const got = await fetchTask(taskId, c, apiKey, remaining);
     if (c.signal?.aborted) break;
     if (got.kind === "task") {
+      // Under json only this task, finished or still pending, is returned; failed and cancelled keep their text errors below.
+      if (c.output === "json" && (got.task.task_id !== taskId || !(TERMINAL.has(got.task.status) || PENDING.has(got.task.status)))) {
+        return errorResult(`${LABEL}: unexpected task ${JSON.stringify({ task_id: got.task.task_id, status: got.task.status })} · task_id ${taskId}`);
+      }
+      if (c.output === "json" && got.task.status === "succeeded") return jsonResult(got.task);
       if (TERMINAL.has(got.task.status)) return renderTask(got.task);
       if (!PENDING.has(got.task.status)) {
         return { content: [{ type: "text", text: [
@@ -232,6 +240,7 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
       }
       status = got.task.status;
       tier = got.task.tier ?? tier;
+      lastTask = got.task;
       lastError = undefined;
     } else if (got.kind === "fatal") {
       // Only Octen's own 404 means the task is gone; anything else may be a misrouted proxy.
@@ -252,6 +261,11 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
     }
     if (performance.now() + timing.intervalMs >= closesAt) break;
     await sleep(timing.intervalMs, c.signal);
+  }
+  if (c.output === "json") {
+    // Only a pending task from the last poll is current; otherwise prose would break a JSON client, so it is an error.
+    if (lastTask !== undefined && lastError === undefined) return jsonResult(lastTask);
+    return { ...stillRunning(taskId, startedAt, status, tier, lastError), isError: true };
   }
   return stillRunning(taskId, startedAt, status, tier, lastError);
 }

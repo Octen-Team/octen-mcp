@@ -296,6 +296,21 @@ and `monitor_preview`, even if named. Every search and agent tool stays availabl
 and is billed as usual. Under stdio the same switches are the
 `OCTEN_TOOLSETS` and `OCTEN_READ_ONLY` environment variables.
 
+`?output=json` (HTTP only) makes the search and agent tools return the API's
+JSON response as their text content, instead of the Markdown written for a
+model. Use it with automation clients that parse a tool result into fields:
+
+```
+https://mcp.octen.ai/mcp?output=json
+```
+
+An empty result is still the JSON response; its lists may be empty or absent.
+Errors stay plain text, including a failed or cancelled Search Agent task. When
+the wait ends before the task finishes, `search_agent_result` returns the task
+as the API last reported it, so check `status`; if that last check failed, it
+returns a plain-text error instead, and calling it again is safe. Monitor tools
+are unchanged.
+
 ## Run it locally instead
 
 ```json
@@ -348,9 +363,10 @@ all — see the per-client sections above.
 `application/json` and `text/event-stream`. Clients do this for you; hand-rolled
 `curl` probes usually do not, and the resulting 406 looks like an auth failure.
 
-**`400` mentioning `tools`, `toolsets` or `read_only`.** A name in `?tools=` is
+**`400` mentioning `tools`, `toolsets`, `read_only` or `output`.** A name in `?tools=` is
 not one this deployment serves, a group in `?toolsets=` is not `search`,
-`monitor` or `agent`, or `read_only` is not `true` / `false`. The error lists the valid values.
+`monitor` or `agent`, `read_only` is not `true` / `false`, or `output` is not
+`json` / `text`. The error lists the valid values.
 
 **A tool errors with `code=403 … beta access`.** `video_search` is in Beta and enabled per account; the message says how to
 request it.

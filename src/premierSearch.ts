@@ -28,6 +28,7 @@ import {
   postJson, OctenHttpError, bodyReadFailure, nonEnvelopeFailure, isOctenEnvelope, missingKeyMessage,
   type HandlerContext,
 } from "./http.js";
+import { jsonResponse } from "./output.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
 
@@ -160,6 +161,8 @@ export async function handlePremierSearch(rawArgs: Record<string, unknown>, ctx?
   // all, is an outage or a routing mistake — not a search that found nothing.
   const outage = nonEnvelopeFailure("Octen Web Search Premier", resp, data);
   if (outage) return errorResult(outage);
+
+  if (ctx?.output === "json") return jsonResponse("Octen Web Search Premier", resp, data);
 
   // `meta` is top-level (sibling of `data`), as it is on search.
   const results = resultEntries(data?.data?.results);

@@ -211,3 +211,17 @@ test("search_agent_result: output json makes another task's running snapshot an 
   assert.equal(r.isError, true, r.content[0].text);
   assert.match(r.content[0].text, new RegExp(ID));
 });
+
+// A running snapshot followed by failed polls cannot vouch for the task's state now.
+test("search_agent_result: output json reports a failed last poll as an error, not a stale running task", async () => {
+  agent._setAgentTimingForTests({ windowMs: 400, intervalMs: 20 });
+  let n = 0;
+  _setFetchForTests(async () => (n++ === 0
+    ? { status: 200, headers: new Headers(), json: async () => ({ task_id: ID, status: "running" }) }
+    : { status: 503, headers: new Headers(), json: async () => ({ message: "upstream unavailable" }) }));
+  const r = await agent.handleSearchAgentResult({ task_id: ID }, JSON_CTX);
+  assert.ok(n > 1, "polled more than once");
+  assert.equal(r.isError, true, r.content[0].text);
+  assert.match(r.content[0].text, new RegExp(ID));
+  assert.match(r.content[0].text, /upstream unavailable/);
+});

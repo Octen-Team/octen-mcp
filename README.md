@@ -307,7 +307,9 @@ https://mcp.octen.ai/mcp?output=json
 An empty result is still the JSON response; its lists may be empty or absent.
 Errors stay plain text, including a failed or cancelled Search Agent task. When
 the wait ends before the task finishes, `search_agent_result` returns the task
-as the API reports it, so check `status`. Monitor tools are unchanged.
+as the API last reported it, so check `status`; if that last check failed, it
+returns a plain-text error instead, and calling it again is safe. Monitor tools
+are unchanged.
 
 ## Run it locally instead
 

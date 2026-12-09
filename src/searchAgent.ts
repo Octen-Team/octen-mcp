@@ -263,8 +263,8 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
     await sleep(timing.intervalMs, c.signal);
   }
   if (c.output === "json") {
-    // Prose on a successful result would break a client that parses it; no task seen is a retryable error.
-    if (lastTask !== undefined) return jsonResult(lastTask);
+    // Only a pending task from the last poll is current; otherwise prose would break a JSON client, so it is an error.
+    if (lastTask !== undefined && lastError === undefined) return jsonResult(lastTask);
     return { ...stillRunning(taskId, startedAt, status, tier, lastError), isError: true };
   }
   return stillRunning(taskId, startedAt, status, tier, lastError);

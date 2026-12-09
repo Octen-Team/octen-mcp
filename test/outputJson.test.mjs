@@ -202,3 +202,12 @@ for (const [what, body] of NOT_ANSWERS) {
     assert.match(r.content[0].text, new RegExp(ID));
   });
 }
+
+// Another task's snapshot is not this task's progress, even while it runs.
+test("search_agent_result: output json makes another task's running snapshot an error", async () => {
+  agent._setAgentTimingForTests({ windowMs: 400, intervalMs: 20 });
+  stub({ task_id: "task_ffffffffffffffffffffffffffffffff", status: "running" });
+  const r = await agent.handleSearchAgentResult({ task_id: ID }, JSON_CTX);
+  assert.equal(r.isError, true, r.content[0].text);
+  assert.match(r.content[0].text, new RegExp(ID));
+});

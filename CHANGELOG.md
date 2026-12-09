@@ -12,11 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`?output=json` on the HTTP transport.** The search tools, `search_agent`
   and `search_agent_result` return the API's JSON response as their text
   content instead of Markdown, so automation clients can map its fields. An
-  empty result is the JSON response with an empty list; errors, including a
-  failed or cancelled Search Agent task, stay plain text; a task still running
-  when the wait ends is returned as reported, so check `status`; monitor tools
-  are unchanged. Without the parameter nothing changes.
-  Any value other than `json` or `text` is refused with a `400`.
+  empty result is still the JSON response (its lists may be empty or absent);
+  errors, including a failed or cancelled Search Agent task, stay plain text;
+  a task still running when the wait ends is returned as reported, so check
+  `status`; monitor tools are unchanged. Without the parameter nothing
+  changes. Any value other than `json` or `text` is refused with a `400`.
 
 ## [0.11.0] — 2026-12-08
 

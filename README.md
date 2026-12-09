@@ -304,10 +304,10 @@ model. Use it with automation clients that parse a tool result into fields:
 https://mcp.octen.ai/mcp?output=json
 ```
 
-An empty result is still the JSON response, with an empty list. Errors stay
-plain text, including a failed or cancelled Search Agent task. When the wait
-ends before the task finishes, `search_agent_result` returns the task as the
-API reports it, so check `status`. Monitor tools are unchanged.
+An empty result is still the JSON response; its lists may be empty or absent.
+Errors stay plain text, including a failed or cancelled Search Agent task. When
+the wait ends before the task finishes, `search_agent_result` returns the task
+as the API reports it, so check `status`. Monitor tools are unchanged.
 
 ## Run it locally instead
 

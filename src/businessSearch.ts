@@ -19,7 +19,7 @@ import {
   postJson, OctenHttpError, bodyReadFailure, missingKeyMessage,
   type HandlerContext,
 } from "./http.js";
-import { jsonResult } from "./output.js";
+import { jsonResponse } from "./output.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
 const BUSINESS_SEARCH_TIMEOUT_SEC = 30;
@@ -624,7 +624,7 @@ export async function handleBusinessSearch(rawArgs: Record<string, unknown>, ctx
     );
   }
 
-  if (ctx?.output === "json") return jsonResult(data);
+  if (ctx?.output === "json") return jsonResponse("Octen Business Search", resp, data);
 
   const results = data?.data?.results ?? [];
   const entities = data?.data?.entities ?? [];

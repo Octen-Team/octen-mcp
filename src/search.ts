@@ -13,7 +13,7 @@
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, type HandlerContext } from "./http.js";
-import { jsonResult } from "./output.js";
+import { jsonResponse } from "./output.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
 
@@ -312,7 +312,7 @@ export async function handleSearch(rawArgs: Record<string, unknown>, ctx?: Handl
   }
 
   // `meta` is top-level (sibling of `data`), as it is on extract.
-  if (ctx?.output === "json") return jsonResult(data);
+  if (ctx?.output === "json") return jsonResponse(`Octen Search`, resp, data);
 
   const results = data?.data?.results ?? [];
   const meta = data?.meta ?? {};
@@ -478,7 +478,7 @@ export async function handleBroadSearch(rawArgs: Record<string, unknown>, ctx?: 
     );
   }
 
-  if (ctx?.output === "json") return jsonResult(data);
+  if (ctx?.output === "json") return jsonResponse(`Octen Broad Search`, resp, data);
 
   const groups: any[] = data?.data?.search_results ?? [];
   const queries: string[] = data?.data?.queries ?? [];

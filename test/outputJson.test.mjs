@@ -147,3 +147,31 @@ test("HTTP: ?output=json reaches the tool, the default stays Markdown, a bad val
     assert.match(bad.msg.error.message, /output must be json or text/);
   } finally { srv.stop(); up.close(); }
 });
+
+// A gateway's own error body has no request_id; under output json it must not pass as Octen's answer.
+for (const [name, handle, args] of SEARCH_TOOLS) {
+  test(`${name}: output json reports a gateway 503 as an error`, async () => {
+    stub({ message: "upstream unavailable" }, 503);
+    const r = await handle(args, JSON_CTX);
+    assert.equal(r.isError, true, r.content[0].text);
+    assert.match(r.content[0].text, /HTTP 503 — upstream unavailable/);
+  });
+}
+
+for (const status of ["failed", "cancelled"]) {
+  test(`search_agent_result: output json keeps a ${status} task an error`, async () => {
+    agent._setAgentTimingForTests({ windowMs: 200, intervalMs: 20 });
+    const id = "task_0123456789abcdef0123456789abcdef";
+    stub({ task_id: id, status, error: { code: "X", message: "boom" } });
+    const r = await agent.handleSearchAgentResult({ task_id: id }, JSON_CTX);
+    assert.equal(r.isError, true, r.content[0].text);
+  });
+}
+
+test("search_agent_result: output json makes a wait with no task seen an error, not prose", async () => {
+  agent._setAgentTimingForTests({ windowMs: 120, intervalMs: 20 });
+  stub({ message: "upstream unavailable" }, 503);
+  const r = await agent.handleSearchAgentResult({ task_id: "task_0123456789abcdef0123456789abcdef" }, JSON_CTX);
+  assert.equal(r.isError, true, r.content[0].text);
+  assert.match(r.content[0].text, /search_agent_result/);
+});

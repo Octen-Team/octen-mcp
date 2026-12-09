@@ -10,7 +10,7 @@
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, type HandlerContext } from "./http.js";
-import { jsonResult } from "./output.js";
+import { jsonResponse } from "./output.js";
 import { formatMediaList, formatMediaItem } from "./search.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
@@ -244,7 +244,7 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
   // Format each result as readable markdown so the LLM can use it directly,
   // without a separate huge JSON dump (which previously made models reach for
   // jq / file_search just to extract a title).
-  if (ctx?.output === "json") return jsonResult(data);
+  if (ctx?.output === "json") return jsonResponse(`Octen Extract`, resp, data);
 
   const results = data?.data?.results ?? [];
   // `meta` is top-level (sibling of `data`), as on search. Reading it from

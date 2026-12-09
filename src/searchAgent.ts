@@ -225,7 +225,9 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
     const got = await fetchTask(taskId, c, apiKey, remaining);
     if (c.signal?.aborted) break;
     if (got.kind === "task") {
-      if (c.output === "json" && !PENDING.has(got.task.status)) return jsonResult(got.task);
+      if (c.output === "json" && !PENDING.has(got.task.status) && got.task.status !== "failed" && got.task.status !== "cancelled") {
+        return jsonResult(got.task);
+      }
       if (TERMINAL.has(got.task.status)) return renderTask(got.task);
       if (!PENDING.has(got.task.status)) {
         return { content: [{ type: "text", text: [
@@ -258,7 +260,11 @@ async function waitForTask(taskId: string, c: HandlerContext, apiKey: string, st
     if (performance.now() + timing.intervalMs >= closesAt) break;
     await sleep(timing.intervalMs, c.signal);
   }
-  if (c.output === "json" && lastTask !== undefined) return jsonResult(lastTask);
+  if (c.output === "json") {
+    // Prose on a successful result would break a client that parses it; no task seen is a retryable error.
+    if (lastTask !== undefined) return jsonResult(lastTask);
+    return { ...stillRunning(taskId, startedAt, status, tier, lastError), isError: true };
+  }
   return stillRunning(taskId, startedAt, status, tier, lastError);
 }
 

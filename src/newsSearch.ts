@@ -17,7 +17,7 @@ import {
   postJson, OctenHttpError, bodyReadFailure, missingKeyMessage,
   type HandlerContext,
 } from "./http.js";
-import { jsonResult } from "./output.js";
+import { jsonResponse } from "./output.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
 const NEWS_SEARCH_TIMEOUT_SEC = 30;
@@ -207,7 +207,7 @@ export async function handleNewsSearch(rawArgs: Record<string, unknown>, ctx?: H
     );
   }
 
-  if (ctx?.output === "json") return jsonResult(data);
+  if (ctx?.output === "json") return jsonResponse("Octen News Search", resp, data);
 
   const results = data?.data?.results ?? [];
   const subjects = data?.data?.subjects ?? [];

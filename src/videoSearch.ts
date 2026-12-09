@@ -14,7 +14,7 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { formatMeta, errorResult } from "./search.js";
 import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, type HandlerContext } from "./http.js";
-import { jsonResult } from "./output.js";
+import { jsonResponse } from "./output.js";
 
 /** Client-side ceiling when the caller passes no `timeout`. */
 const VIDEO_SEARCH_TIMEOUT_SEC = 30;
@@ -159,7 +159,7 @@ export async function handleVideoSearch(rawArgs: Record<string, unknown>, ctx?: 
     );
   }
 
-  if (ctx?.output === "json") return jsonResult(data);
+  if (ctx?.output === "json") return jsonResponse(`Octen Video Search`, resp, data);
 
   const results = data?.data?.results ?? [];
   const meta = data?.meta ?? {};

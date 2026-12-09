@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { nonEnvelopeFailure } from "./http.js";
 
 /**
  * How a tool returns a successful answer: Markdown written for a model
@@ -18,4 +19,10 @@ export function parseOutput(raw: string | null | undefined): { output: OutputFor
 /** The API's response as the tool's only text content. */
 export function jsonResult(data: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
+}
+
+/** {@link jsonResult}, unless the body is not Octen's (a gateway's error page or outage). */
+export function jsonResponse(label: string, resp: Parameters<typeof nonEnvelopeFailure>[1], data: unknown): CallToolResult {
+  const outage = nonEnvelopeFailure(label, resp, data);
+  return outage ? { isError: true, content: [{ type: "text", text: outage }] } : jsonResult(data);
 }

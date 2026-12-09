@@ -188,6 +188,7 @@ keywords: web search, search the web, look up, find, check, fact, current inform
         type: "integer",
         minimum: 1,
         maximum: 60,
+        default: SEARCH_TIMEOUT_SEC,
         description: "Request timeout in seconds (1-60). Defaults to 30s if unset.",
       },
     },
@@ -402,6 +403,7 @@ keywords: web search, search the web, look up, find information, research, compa
         type: "integer",
         minimum: 1,
         maximum: 300,
+        default: BROAD_SEARCH_TIMEOUT_SEC,
         description:
           "Request timeout in seconds (1-300). Defaults to 120s if unset. " +
           "Raise it for large `max_queries` surveys, which legitimately take longer.",

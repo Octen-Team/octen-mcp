@@ -160,6 +160,7 @@ keywords: places, near me, nearby, restaurant, cafe, coffee shop, bar, hotel, mu
         type: "integer",
         minimum: 1,
         maximum: 60,
+        default: PLACE_SEARCH_TIMEOUT_SEC,
         description: "Request timeout in seconds (1-60). Defaults to 30s if unset.",
       },
     },

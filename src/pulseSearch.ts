@@ -119,6 +119,7 @@ keywords: url lookup, find the site, official docs, api reference, documentation
         type: "integer",
         minimum: 1,
         maximum: 60,
+        default: PULSE_SEARCH_TIMEOUT_SEC,
         description: "Request timeout in seconds (1-60). Defaults to 30s if unset.",
       },
     },

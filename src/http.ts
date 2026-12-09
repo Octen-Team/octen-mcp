@@ -568,6 +568,8 @@ export interface HandlerContext {
   signal?: AbortSignal;
   /** Set only when the client asked for progress (sent a progressToken). */
   sendProgress?: (progress: number, message: string) => Promise<void>;
+  /** `json` makes the search and agent tools return the API's JSON response instead of Markdown. */
+  output?: "text" | "json";
 }
 
 /**

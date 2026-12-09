@@ -17,6 +17,7 @@ import {
   postJson, OctenHttpError, bodyReadFailure, missingKeyMessage,
   type HandlerContext,
 } from "./http.js";
+import { jsonResult } from "./output.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
 const PLACE_SEARCH_TIMEOUT_SEC = 30;
@@ -303,6 +304,8 @@ export async function handlePlaceSearch(rawArgs: Record<string, unknown>, ctx?: 
       (data.request_id ? ` request_id=${data.request_id}` : "")
     );
   }
+
+  if (ctx?.output === "json") return jsonResult(data);
 
   const places = data?.data?.places ?? [];
   // Only present when web_search.enable was true.

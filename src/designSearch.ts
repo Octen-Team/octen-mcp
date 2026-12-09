@@ -28,6 +28,7 @@ import {
   postJson, OctenHttpError, bodyReadFailure, nonEnvelopeFailure, isOctenEnvelope, missingKeyMessage,
   type HandlerContext,
 } from "./http.js";
+import { jsonResult } from "./output.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
 const DESIGN_SEARCH_TIMEOUT_SEC = 30;
@@ -382,6 +383,8 @@ export async function handleDesignSearch(rawArgs: Record<string, unknown>, ctx?:
   // Each key is present only when its group was enabled. `data.specs` also
   // arrives on every response; the reference does not document it, so it is
   // neither rendered nor counted as content.
+  if (ctx?.output === "json") return jsonResult(data);
+
   const images = resultEntries(data?.data?.images);
   const results = resultEntries(data?.data?.results);
   const meta = data?.meta ?? {};

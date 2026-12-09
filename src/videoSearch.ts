@@ -159,7 +159,7 @@ export async function handleVideoSearch(rawArgs: Record<string, unknown>, ctx?: 
     );
   }
 
-  if (ctx?.output === "json") return jsonResponse(`Octen Video Search`, resp, data);
+  if (ctx?.output === "json") return jsonResponse("Octen Video Search", resp, data);
 
   const results = data?.data?.results ?? [];
   const meta = data?.meta ?? {};

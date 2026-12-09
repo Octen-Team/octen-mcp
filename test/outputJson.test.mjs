@@ -107,7 +107,7 @@ test("search_agent_result: output json returns a finished task as the API return
 
 // A client looping on status needs the last task it saw, not a sentence about it.
 test("search_agent_result: output json returns the last task seen when the wait ends while it runs", async () => {
-  agent._setAgentTimingForTests({ windowMs: 120, intervalMs: 20 });
+  agent._setAgentTimingForTests({ windowMs: 400, intervalMs: 20 });
   const task = { task_id: "task_0123456789abcdef0123456789abcdef", status: "running", tier: "high" };
   stub(task);
   const r = await agent.handleSearchAgentResult({ task_id: task.task_id }, JSON_CTX);
@@ -126,26 +126,28 @@ async function post(port, query, body) {
   return { status: res.status, msg: data ? JSON.parse(data.slice(6)) : (text ? JSON.parse(text) : undefined) };
 }
 
-test("HTTP: ?output=json reaches the tool, the default stays Markdown, a bad value is a 400", async () => {
+test("HTTP: ?output=json reaches the tool, text and the default stay Markdown, a bad value is a 400", async (t) => {
   const body = { code: 0, request_id: "req-h", data: { results: [{ title: "T", url: "https://a.example" }] }, meta: {} };
   const up = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify(body));
   });
   await new Promise((r) => up.listen(0, r));
+  t.after(() => up.close());
   const srv = await startHttp({ OCTEN_API_URL: `http://127.0.0.1:${up.address().port}` });
+  t.after(() => srv.stop());
   const callSearch = (query) => post(srv.port, query, {
     jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "search", arguments: { query: "q" } },
   });
-  try {
-    const json = await callSearch("?output=json");
-    assert.deepEqual(JSON.parse(json.msg.result.content[0].text), body);
-    const md = await callSearch("");
-    assert.match(md.msg.result.content[0].text, /^## Result 1\/1: T/);
-    const bad = await callSearch("?output=xml");
-    assert.equal(bad.status, 400);
-    assert.match(bad.msg.error.message, /output must be json or text/);
-  } finally { srv.stop(); up.close(); }
+  const json = await callSearch("?output=json");
+  assert.deepEqual(JSON.parse(json.msg.result.content[0].text), body);
+  for (const q of ["", "?output=text"]) {
+    const md = await callSearch(q);
+    assert.match(md.msg.result.content[0].text, /^## Result 1\/1: T/, q);
+  }
+  const bad = await callSearch("?output=xml");
+  assert.equal(bad.status, 400);
+  assert.match(bad.msg.error.message, /output must be json or text/);
 });
 
 // A gateway's own error body has no request_id; under output json it must not pass as Octen's answer.
@@ -175,3 +177,28 @@ test("search_agent_result: output json makes a wait with no task seen an error, 
   assert.equal(r.isError, true, r.content[0].text);
   assert.match(r.content[0].text, /search_agent_result/);
 });
+
+// A 200 from something that is not the Octen API (OCTEN_API_URL pointed elsewhere) is not an answer.
+test("search: output json reports a 200 body without a request_id as an error", async () => {
+  stub({ data: { results: [] } });
+  const r = await handleSearch({ query: "q" }, JSON_CTX);
+  assert.equal(r.isError, true, r.content[0].text);
+  assert.match(r.content[0].text, /not an Octen response/);
+});
+
+// Only a finished task for the id asked about is an answer; anything else would be read as one.
+const ID = "task_0123456789abcdef0123456789abcdef";
+const NOT_ANSWERS = [
+  ["an unknown status", { task_id: ID, status: "expired" }],
+  ["no status", { task_id: ID, message: "upstream unavailable" }],
+  ["another task's id", { task_id: "task_ffffffffffffffffffffffffffffffff", status: "succeeded", output: { content: "A" } }],
+];
+for (const [what, body] of NOT_ANSWERS) {
+  test(`search_agent_result: output json makes ${what} an error`, async () => {
+    agent._setAgentTimingForTests({ windowMs: 200, intervalMs: 20 });
+    stub(body);
+    const r = await agent.handleSearchAgentResult({ task_id: ID }, JSON_CTX);
+    assert.equal(r.isError, true, r.content[0].text);
+    assert.match(r.content[0].text, new RegExp(ID));
+  });
+}

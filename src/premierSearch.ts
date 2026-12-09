@@ -162,9 +162,9 @@ export async function handlePremierSearch(rawArgs: Record<string, unknown>, ctx?
   const outage = nonEnvelopeFailure("Octen Web Search Premier", resp, data);
   if (outage) return errorResult(outage);
 
-  // `meta` is top-level (sibling of `data`), as it is on search.
   if (ctx?.output === "json") return jsonResponse("Octen Web Search Premier", resp, data);
 
+  // `meta` is top-level (sibling of `data`), as it is on search.
   const results = resultEntries(data?.data?.results);
   const meta = data?.meta ?? {};
   const total = results.length;

@@ -22,7 +22,7 @@ export function jsonResult(data: unknown): CallToolResult {
 }
 
 /** {@link jsonResult}, unless the body is not Octen's (a gateway's error page or outage). */
-export function jsonResponse(label: string, resp: Parameters<typeof nonEnvelopeFailure>[1], data: unknown): CallToolResult {
+export function jsonResponse(label: string, resp: Response, data: unknown): CallToolResult {
   const outage = nonEnvelopeFailure(label, resp, data);
   return outage ? { isError: true, content: [{ type: "text", text: outage }] } : jsonResult(data);
 }

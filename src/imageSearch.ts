@@ -214,7 +214,7 @@ export async function handleImageSearch(rawArgs: Record<string, unknown>, ctx?: 
     );
   }
 
-  if (ctx?.output === "json") return jsonResponse(`Octen Image Search`, resp, data);
+  if (ctx?.output === "json") return jsonResponse("Octen Image Search", resp, data);
 
   const results = data?.data?.results ?? [];
   const meta = data?.meta ?? {};

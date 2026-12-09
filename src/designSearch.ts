@@ -380,11 +380,11 @@ export async function handleDesignSearch(rawArgs: Record<string, unknown>, ctx?:
   const outage = nonEnvelopeFailure("Octen Design Search", resp, data);
   if (outage) return errorResult(outage);
 
+  if (ctx?.output === "json") return jsonResponse("Octen Design Search", resp, data);
+
   // Each key is present only when its group was enabled. `data.specs` also
   // arrives on every response; the reference does not document it, so it is
   // neither rendered nor counted as content.
-  if (ctx?.output === "json") return jsonResponse("Octen Design Search", resp, data);
-
   const images = resultEntries(data?.data?.images);
   const results = resultEntries(data?.data?.results);
   const meta = data?.meta ?? {};

@@ -296,16 +296,18 @@ and `monitor_preview`, even if named. Every search and agent tool stays availabl
 and is billed as usual. Under stdio the same switches are the
 `OCTEN_TOOLSETS` and `OCTEN_READ_ONLY` environment variables.
 
-`?output=json` makes the search and agent tools return the API's JSON response
-as their text content, instead of the Markdown written for a model. Use it with
-automation clients that parse a tool result into fields:
+`?output=json` (HTTP only) makes the search and agent tools return the API's
+JSON response as their text content, instead of the Markdown written for a
+model. Use it with automation clients that parse a tool result into fields:
 
 ```
 https://mcp.octen.ai/mcp?output=json
 ```
 
 An empty result is still the JSON response, with an empty list. Errors stay
-plain text. Monitor tools are unchanged.
+plain text, including a failed or cancelled Search Agent task. When the wait
+ends before the task finishes, `search_agent_result` returns the task as the
+API reports it, so check `status`. Monitor tools are unchanged.
 
 ## Run it locally instead
 

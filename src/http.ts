@@ -37,6 +37,7 @@
  * Same-origin fetch + dispatcher makes the HTTP stack self-contained and
  * immune to whatever the host Node embeds.
  */
+import type { OutputFormat } from "./output.js";
 import { fetch as undiciFetch, Agent, EnvHttpProxyAgent, type Dispatcher } from "undici";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -568,8 +569,8 @@ export interface HandlerContext {
   signal?: AbortSignal;
   /** Set only when the client asked for progress (sent a progressToken). */
   sendProgress?: (progress: number, message: string) => Promise<void>;
-  /** `json` makes the search and agent tools return the API's JSON response instead of Markdown. */
-  output?: "text" | "json";
+  /** `json`: the search and agent tools return the API's JSON response instead of Markdown; errors stay text. */
+  output?: OutputFormat;
 }
 
 /**

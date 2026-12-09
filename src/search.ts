@@ -311,9 +311,9 @@ export async function handleSearch(rawArgs: Record<string, unknown>, ctx?: Handl
     );
   }
 
-  // `meta` is top-level (sibling of `data`), as it is on extract.
-  if (ctx?.output === "json") return jsonResponse(`Octen Search`, resp, data);
+  if (ctx?.output === "json") return jsonResponse("Octen Search", resp, data);
 
+  // `meta` is top-level (sibling of `data`), as it is on extract.
   const results = data?.data?.results ?? [];
   const meta = data?.meta ?? {};
   const total = results.length;
@@ -478,7 +478,7 @@ export async function handleBroadSearch(rawArgs: Record<string, unknown>, ctx?: 
     );
   }
 
-  if (ctx?.output === "json") return jsonResponse(`Octen Broad Search`, resp, data);
+  if (ctx?.output === "json") return jsonResponse("Octen Broad Search", resp, data);
 
   const groups: any[] = data?.data?.search_results ?? [];
   const queries: string[] = data?.data?.queries ?? [];

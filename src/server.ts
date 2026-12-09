@@ -8,6 +8,7 @@
  * {@link CreateServerOptions.getApiKey}: stdio serves one user whose key lives
  * in the environment; HTTP serves many keys, one per request.
  */
+import type { OutputFormat } from "./output.js";
 import { createRequire } from "node:module";
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -177,7 +178,7 @@ export interface CreateServerOptions {
    */
   getForwardHeaders?: () => Record<string, string> | undefined;
   /** `json` returns the API's JSON response from the search and agent tools; see {@link HandlerContext.output}. */
-  output?: "text" | "json";
+  output?: OutputFormat;
   /**
    * Restrict this server instance to these tool names; omitted means all.
    *

@@ -241,11 +241,11 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
     );
   }
 
+  if (ctx?.output === "json") return jsonResponse("Octen Extract", resp, data);
+
   // Format each result as readable markdown so the LLM can use it directly,
   // without a separate huge JSON dump (which previously made models reach for
   // jq / file_search just to extract a title).
-  if (ctx?.output === "json") return jsonResponse(`Octen Extract`, resp, data);
-
   const results = data?.data?.results ?? [];
   // `meta` is top-level (sibling of `data`), as on search. Reading it from
   // `data.meta` silently dropped usage, latency and the billing warning.

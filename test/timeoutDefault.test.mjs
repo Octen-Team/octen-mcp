@@ -67,15 +67,40 @@ const HANDLERS = [
   [broadSearchTool, handleBroadSearch],
 ];
 
+/** Run one call and return the deadline (ms) it armed and whether that signal reached fetch. */
+async function armedDeadline(handle, args) {
+  const armed = [];
+  const original = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => {
+    const signal = original.call(AbortSignal, ms);
+    armed.push({ ms, signal });
+    return signal;
+  };
+  let sent;
+  _setFetchForTests(async (_url, init) => {
+    sent = init.signal;
+    return { status: 200, headers: new Headers(), json: async () => ({ code: 0, data: { results: [] } }) };
+  });
+  try {
+    await handle(args);
+  } finally {
+    AbortSignal.timeout = original;
+  }
+  assert.equal(armed.length, 1, "expected exactly one deadline");
+  return { ms: armed[0].ms, reachedFetch: sent === armed[0].signal };
+}
+
 for (const [tool, handle] of HANDLERS) {
-  test(`${tool.name}: an omitted timeout runs with the declared default`, async () => {
-    _setFetchForTests(async () => {
-      throw Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" });
-    });
-    const out = await handle({ query: "hi" });
-    const text = out.content.map((c) => c.text).join("\n");
-    const m = /timed out after (\d+(?:\.\d+)?)s/.exec(text);
-    assert.ok(m, `no timeout message: ${text}`);
-    assert.equal(Number(m[1]), tool.inputSchema.properties.timeout.default);
+  const seconds = tool.inputSchema.properties.timeout.default;
+
+  test(`${tool.name}: an omitted timeout arms the declared default`, async () => {
+    const { ms, reachedFetch } = await armedDeadline(handle, { query: "hi" });
+    assert.equal(ms, seconds * 1000);
+    assert.ok(reachedFetch, "the armed deadline is not the signal fetch received");
+  });
+
+  test(`${tool.name}: a timeout pre-filled from the schema arms the same deadline`, async () => {
+    const { ms } = await armedDeadline(handle, { query: "hi", timeout: seconds });
+    assert.equal(ms, seconds * 1000);
   });
 }

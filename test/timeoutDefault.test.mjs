@@ -100,7 +100,8 @@ for (const [tool, handle] of HANDLERS) {
   });
 
   test(`${tool.name}: a timeout pre-filled from the schema arms the same deadline`, async () => {
-    const { ms } = await armedDeadline(handle, { query: "hi", timeout: seconds });
+    const { ms, reachedFetch } = await armedDeadline(handle, { query: "hi", timeout: seconds });
     assert.equal(ms, seconds * 1000);
+    assert.ok(reachedFetch, "the armed deadline is not the signal fetch received");
   });
 }

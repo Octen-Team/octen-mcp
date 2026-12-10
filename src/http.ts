@@ -852,7 +852,8 @@ async function requestJsonInner(opts: RequestJsonOptions): Promise<Response> {
           // ceiling is derived from the caller's own per-URL `timeout`, so
           // calling it a default would be false. Raising `timeout` raises the
           // ceiling in both cases, which is the actionable part.
-          (timeoutSec === undefined && canRaiseTimeout
+          // A value equal to the default counts as unset: form clients send the schema default.
+          ((timeoutSec === undefined || timeoutSec === defaultTimeoutSec) && canRaiseTimeout
             ? " — pass `timeout` to raise this ceiling."
             : ""),
           write,

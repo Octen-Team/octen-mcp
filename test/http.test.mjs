@@ -141,6 +141,14 @@ test("a timeout says so, and points at the knob when the caller set none", async
   assert.match(textOf(out), /raise this ceiling/);
 });
 
+test("a timeout equal to the schema default still points at the knob", async () => {
+  // Form clients pre-fill `timeout` from the schema default and send it.
+  scriptFetch([Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" })]);
+  assert.match(textOf(await handleSearch({ query: "hi", timeout: 30 })), /raise this ceiling/);
+  scriptFetch([Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" })]);
+  assert.match(textOf(await handleBroadSearch({ query: "hi", timeout: 120 })), /raise this ceiling/);
+});
+
 test("extract's timeout hint is not called a `default` — it derives from the caller's own value", async () => {
   scriptFetch([Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" })]);
   const out = await handleExtract({ urls: ["https://example.com"], timeout: 45 });

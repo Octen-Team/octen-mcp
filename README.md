@@ -537,7 +537,7 @@ reorders your filters — you get the API's answer.
 | `highlight` | object |  | `enable`, `max_tokens` |  |
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `include_images` | boolean |  |  | `false` |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 `result_type: standard` returns results as the other parameters specify.
 `dynamic` returns only the relevant results, up to `count` (so `count` is a
@@ -566,7 +566,7 @@ value is refused before the request is sent.
 | `highlight` | object |  | `enable`, `max_tokens` |  |
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `include_images` | boolean |  |  | `false` |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 `/search-premier` is documented as a drop-in for `/search`: the same request
 body and the same response, and as tools the two take the same parameters —
@@ -595,7 +595,7 @@ default and this one when ranking quality is what is missing.
 | `highlight` | object |  | `enable`, `max_tokens` |  |
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `subjects` | object |  | `enable`, `count` 1–5, `max_sub_news` 1–20 |  |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 `/news-search` is its own endpoint, so this is a different parameter set from
 `search`: no `include_text`/`exclude_text`, `format`, `safesearch` or
@@ -619,7 +619,7 @@ default (on, 2 storylines, 5 supporting articles each).
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `entities` | object |  | `enable`, `count` 1–20, `max_activities` 1–20, `max_news` 1–20 |  |
 | `records` | object |  | `enable`, `count` 1–20, `sources` (`edgar`) |  |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 The domain, time and language filters never apply to the entity cards. Omit `entities` to take the API's default (on, 2 entities,
 5 activities and 5 news items each).
@@ -644,7 +644,7 @@ their first 40 rows, and each filing's facts stop at 4,000 characters. With
 | `user_location` | object |  | `type` (`approximate`), `city`, `region`, `country`, `timezone` |  |
 | `places` | object |  | `count` 1–20 |  |
 | `web_search` | object |  | see below | off |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 `web_search` holds the filters the other search tools take top-level:
 `enable` (default **false**), `count` 1–100, `highlight`, `full_content`,
@@ -667,7 +667,7 @@ is known, and returns no distances.
 | `include_images` | boolean |  | no effect in `lite` | `false` |
 | `highlight` | object |  | `enable`, `max_tokens`; no effect in `lite` |  |
 | `full_content` | object |  | `enable`, `max_tokens`; no effect in `lite` |  |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 A destination predictor, not a search: one inference produces the URLs a query
 most likely means. It takes none of `search`'s domain, text, time or language
@@ -699,7 +699,7 @@ highlights, full content and images at roughly twice the latency.
 | `highlight` | object |  | `enable`, `max_tokens` |  |
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `include_images` | boolean |  |  | `false` |
-| `timeout` | integer |  | 1–300 |  |
+| `timeout` | integer |  | 1–300 | `120` |
 
 `result_type` is sent inside `search_options`, so it applies to every
 sub-query. It means what it does on `search`: `standard` returns results as the
@@ -750,7 +750,7 @@ which is authoritative for billing.
 | `include_domains` | array |  |  |  |
 | `exclude_domains` | array |  |  |  |
 | `safesearch` | string |  | `off` / `strict` | `"strict"` |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 #### `design_search`
 
@@ -759,7 +759,7 @@ which is authoritative for billing.
 | `query` | string | unless `images.group_id` is set | ≤500 chars |  |
 | `images` | object |  | see below | on |
 | `web_search` | object |  | see below | on |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 `images` holds what comes back per design: `enable` (default **true**),
 `count` 1–100 (default 5), `design_facts` (default true), `snippet` (`enable`,
@@ -810,7 +810,7 @@ and code plus five web results. Switch off what the task does not need.
 | `start_time` | string |  |  |  |
 | `end_time` | string |  |  |  |
 | `safesearch` | string |  | `off` / `strict` | `"strict"` |
-| `timeout` | integer |  | 1–60 |  |
+| `timeout` | integer |  | 1–60 | `30` |
 
 #### `search_agent`
 

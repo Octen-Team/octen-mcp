@@ -9,8 +9,9 @@
  * None of these are in Firecrawl / Exa / Tavily today.
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, nonEnvelopeFailure, type HandlerContext } from "./http.js";
+import { requestJson, OctenHttpError, bodyReadFailure, missingKeyMessage, nonEnvelopeFailure, type HandlerContext } from "./http.js";
 import { jsonResponse } from "./output.js";
+import { acquireHtmlSlot, releaseWhenSettled, HTML_BUSY_MESSAGE } from "./htmlGate.js";
 import { formatMediaList, formatMediaItem } from "./search.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
@@ -219,6 +220,25 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
   if (args.include_links !== undefined)   body.include_links = args.include_links;
   if (args.include_html !== undefined)    body.include_html = args.include_html;
 
+  if (args.include_html === undefined || ctx?.transport !== "http") return dispatch(args, body, apiKey, ctx);
+  const send = ctx.sendProgress;
+  const slot = await acquireHtmlSlot(ctx.signal, send && ((count, sec) => {
+    void send(count, `Waiting for another include_html extract on this server to finish (${sec}s)`).catch(() => {});
+  }));
+  if (!slot.ok) {
+    return errorResult(slot.reason === "timeout" ? HTML_BUSY_MESSAGE : "Octen Extract: cancelled before the request was sent");
+  }
+  try {
+    return await dispatch(args, body, apiKey, ctx);
+  } finally {
+    releaseWhenSettled(slot.release, ctx.responseSettled);
+  }
+}
+
+/** Send the request and shape the response; everything after the argument checks. */
+async function dispatch(
+  args: ExtractArgs, body: Record<string, unknown>, apiKey: string, ctx: HandlerContext | undefined,
+): Promise<CallToolResult> {
   const perUrlSec = args.timeout ?? EXTRACT_SERVER_TIMEOUT_DEFAULT_SEC;
   const headroomSec = args.mode === "advanced" || args.mode === "auto"
     ? EXTRACT_ADVANCED_CLIENT_HEADROOM_SEC
@@ -226,7 +246,10 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
 
   let resp: Response;
   try {
-    resp = await postJson({
+    resp = await requestJson({
+      method: "POST",
+      retry: "read",
+      signal: ctx?.signal,
       apiKey,
       forward: ctx?.forward,
       path: "/extract",

@@ -765,6 +765,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     toolsets: selection.toolsets,
     readOnly: selection.readOnly,
     output: selection.output,
+    responseSettled: new Promise<void>((resolve) => res.once("close", () => resolve())),
   });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on("close", () => {

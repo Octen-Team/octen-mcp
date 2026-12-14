@@ -240,6 +240,7 @@ test("enum values match the published API reference", () => {
     [extractTool, "format", ["markdown", "text"]],
     [extractTool, "mode", ["standard", "advanced", "auto"]],
     [extractTool, "include_links.scope", ["prefer_internal", "prefer_external"]],
+    [extractTool, "include_html.type", ["raw"]],
     [imageSearchTool, "safesearch", ["off", "strict"]],
     [videoSearchTool, "safesearch", ["off", "strict"]],
     // Shared out of search's schema rather than restated, so these assert the
@@ -305,7 +306,8 @@ const DOCUMENTED_PARAMS = {
   search_agent: ["query", "tier", "response_format", "previous_task_id", "stream"],
   search_agent_result: ["task_id"],
   extract: ["urls", "query", "max_age_seconds", "format", "timeout",
-            "include_images", "include_videos", "include_audio", "mode", "include_links"],
+            "include_images", "include_videos", "include_audio", "mode", "include_links",
+            "include_html"],
   premier_search: ["query", "result_type", "count", "include_domains", "exclude_domains",
                    "include_text", "exclude_text", "time_basis", "time_range",
                    "start_time", "end_time", "language", "highlight", "full_content",

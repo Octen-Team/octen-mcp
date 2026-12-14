@@ -134,6 +134,18 @@ keywords: read page, fetch url, scrape, page content, article text, parse webpag
           },
         },
       },
+      // No `default` on `type`, for the same reason as `mode`.
+      include_html: {
+        type: "object",
+        description:
+          "Pass `{}` to also return each page's raw HTML as fetched; omit it otherwise. " +
+          "Present only on successful results for HTML pages; at most 10MB per page, longer HTML is truncated from the end. " +
+          "Use it only when you need the page source (markup, CSS class names, meta tags, embedded data): " +
+          "it can be very large, and `full_content` already has the page text.",
+        properties: {
+          type: { type: "string", enum: ["raw"], description: "raw: the HTML as fetched. The only value." },
+        },
+      },
     },
     required: ["urls"],
   },
@@ -150,6 +162,7 @@ interface ExtractArgs {
   include_audio?: boolean;
   mode?: "standard" | "advanced" | "auto";
   include_links?: { scope?: "prefer_internal" | "prefer_external"; max_links?: number };
+  include_html?: { type?: "raw" };
 }
 
 /** Handler — POSTs to Octen Extract and reshapes the response for the LLM. */
@@ -176,6 +189,13 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
     );
   }
 
+  // Same reason as `include_links`: covers direct callers that skip the schema validator.
+  const html = args.include_html as unknown;
+  if (html !== undefined && (html === null || typeof html !== "object" || Array.isArray(html) ||
+      ("type" in html && (html as { type: unknown }).type !== "raw"))) {
+    return errorResult(`\`include_html\` must be an object whose \`type\`, if given, is "raw" (\`{}\` works), got ${JSON.stringify(html)}`);
+  }
+
   // When a transport supplies ctx, it is authoritative — no env fallback. The
   // stdio entry resolves the env key into ctx itself; falling back here would
   // let an unauthenticated HTTP caller silently ride the deployment's own
@@ -197,6 +217,7 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
   if (args.include_audio !== undefined)   body.include_audio = args.include_audio;
   if (args.mode !== undefined)            body.mode = args.mode;
   if (args.include_links !== undefined)   body.include_links = args.include_links;
+  if (args.include_html !== undefined)    body.include_html = args.include_html;
 
   const perUrlSec = args.timeout ?? EXTRACT_SERVER_TIMEOUT_DEFAULT_SEC;
   const headroomSec = args.mode === "advanced" || args.mode === "auto"
@@ -298,8 +319,24 @@ function formatResult(r: any, idx: number, total: number): string {
     lines.push(`\n### Content\n${r.full_content}`);
   }
   lines.push(...formatLinks(r.links));
+  lines.push(...formatHtml(r.html));
 
   return lines.join("\n");
+}
+
+/** `html.content` verbatim in a fenced block; no MCP-side cap, the API already limits it. */
+function formatHtml(html: unknown): string[] {
+  const content = (html as { content?: unknown } | null | undefined)?.content;
+  if (typeof content !== "string" || content === "") return [];
+  // A backtick fence longer than any backtick run inside cannot be closed by the page (CommonMark).
+  let longestRun = 0;
+  for (let i = 0, run = 0; i < content.length; i++) {
+    run = content.charCodeAt(i) === 96 ? run + 1 : 0;
+    if (run > longestRun) longestRun = run;
+  }
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  const body = /[\r\n]$/.test(content) ? content : `${content}\n`;
+  return [`\n### HTML (${content.length} characters)`, `${fence}html\n${body}${fence}`];
 }
 
 /** `links[]` as a list; the count is capped upstream by `max_links`, so all are shown. */

@@ -58,6 +58,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "commonmark": "0.31.2",
     "typescript": "^5.5.0"
   },
   "engines": {

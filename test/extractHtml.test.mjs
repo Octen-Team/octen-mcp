@@ -163,3 +163,55 @@ test("a page with very many backtick runs still formats (no argument-count limit
   const text = await textFor([success("https://a.example", { html: { content } })]);
   assert.ok(text.includes("`````html\n"), "the fence must be one longer than the longest run (4)");
 });
+
+// ---- json output -----------------------------------------------------------
+
+const JSON_CTX = { apiKey: "k", transport: "stdio", output: "json" };
+// Whitespace and key order a re-serialization would not reproduce.
+const RAW = '{ "request_id": "r1",  "code": 0,\n "data": {"results": [{"url": "https://a.example", "status": "success", "html": {"content": "<p>\\"q\\"</p>"}}]},\n "meta": {"warning": "w"} }';
+
+test("json output with include_html returns the API's response text byte for byte", async () => {
+  scriptFetch(RAW);
+  const out = await handleExtract({ urls: URLS, include_html: {} }, JSON_CTX);
+  assert.equal(out.isError, undefined, textOf(out));
+  assert.equal(textOf(out), RAW);
+});
+
+test("json output without include_html is unchanged (re-serialized)", async () => {
+  scriptFetch(RAW);
+  const out = await handleExtract({ urls: URLS }, JSON_CTX);
+  assert.equal(textOf(out), JSON.stringify(JSON.parse(RAW)));
+});
+
+/** Stub fetch replying with `status` and a body whose text() is `text` (or rejects with it). */
+function rawFetch(text, status = 200) {
+  let calls = 0;
+  _setFetchForTests(async () => {
+    calls++;
+    return {
+      status,
+      headers: new Headers(),
+      json: async () => { if (text instanceof Error) throw text; return JSON.parse(text); },
+      text: async () => { if (text instanceof Error) throw text; return text; },
+    };
+  });
+  return () => calls;
+}
+
+test("json output with include_html still reports every failure the way it did", async () => {
+  const cases = [
+    [Object.assign(new Error("aborted"), { name: "TimeoutError" }), 200, /timed out while reading the response body/],
+    [Object.assign(new TypeError("terminated"), { cause: { code: "ECONNRESET" } }), 200, /connection lost.*ECONNRESET/],
+    ["<html>Bad Gateway</html>", 502, /returned non-JSON \(HTTP 502\)/],
+    ['{"code": 1001, "msg": "bad urls", "request_id": "r9"}', 200, /code=1001 msg=bad urls request_id=r9/],
+    // Matches the path without include_html, which checks `code` before the envelope.
+    ['{"code": 502, "message": "Bad Gateway"}', 502, /code=502 msg=\(no msg\)/],
+    ['{"ok": true}', 200, /not an Octen response/],
+  ];
+  for (const [text, status, want] of cases) {
+    rawFetch(text, status);
+    const out = await handleExtract({ urls: URLS, include_html: {} }, JSON_CTX);
+    assert.equal(out.isError, true, `${String(text)} was returned as a result`);
+    assert.match(textOf(out), want);
+  }
+});

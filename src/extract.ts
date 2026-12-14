@@ -9,7 +9,7 @@
  * None of these are in Firecrawl / Exa / Tavily today.
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, type HandlerContext } from "./http.js";
+import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, nonEnvelopeFailure, type HandlerContext } from "./http.js";
 import { jsonResponse } from "./output.js";
 import { formatMediaList, formatMediaItem } from "./search.js";
 
@@ -244,9 +244,17 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
 
   // Octen returns the envelope even on errors (code: 401, 429, etc.),
   // so we read the body regardless of HTTP status.
+  // JSON output with HTML returns the upstream text as is: one fewer copy of a body that can reach 50 MiB.
+  const passRaw = ctx?.output === "json" && args.include_html !== undefined;
   let data: any;
+  let raw: string | undefined;
   try {
-    data = await resp.json();
+    if (passRaw) {
+      raw = await resp.text();
+      data = JSON.parse(raw);
+    } else {
+      data = await resp.json();
+    }
   } catch (e) {
     // Body reads fail three distinct ways (deadline abort, connection torn
     // down mid-stream, genuinely malformed bytes); bodyReadFailure names
@@ -262,7 +270,11 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
     );
   }
 
-  if (ctx?.output === "json") return jsonResponse("Octen Extract", resp, data);
+  if (ctx?.output === "json") {
+    if (raw === undefined) return jsonResponse("Octen Extract", resp, data);
+    const outage = nonEnvelopeFailure("Octen Extract", resp, data);
+    return outage ? errorResult(outage) : { content: [{ type: "text", text: raw }] };
+  }
 
   // Format each result as readable markdown so the LLM can use it directly,
   // without a separate huge JSON dump (which previously made models reach for

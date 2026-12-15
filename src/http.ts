@@ -565,11 +565,15 @@ export interface HandlerContext {
    * anything deciding access on it has to establish the address itself.
    */
   forward?: Record<string, string>;
-  /** Aborts when the MCP client gives up on the call; only the agent tools pass it on. */
+  /** Aborts when the MCP client gives up on the call; the agent tools and extract pass it on. */
   signal?: AbortSignal;
+  /** HTTP only: resolves when this request's response has closed. */
+  responseSettled?: Promise<void>;
+  /** HTTP only: ends this request's response; used when it has stalled. */
+  closeResponse?: () => void;
   /** Set only when the client asked for progress (sent a progressToken). */
   sendProgress?: (progress: number, message: string) => Promise<void>;
-  /** `json`: the search and agent tools return the API's JSON response instead of Markdown; errors stay text. */
+  /** `json`: the search, extract and agent tools return the API's JSON response instead of Markdown; errors stay text. */
   output?: OutputFormat;
 }
 

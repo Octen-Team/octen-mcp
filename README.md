@@ -296,7 +296,7 @@ and `monitor_preview`, even if named. Every search and agent tool stays availabl
 and is billed as usual. Under stdio the same switches are the
 `OCTEN_TOOLSETS` and `OCTEN_READ_ONLY` environment variables.
 
-`?output=json` (HTTP only) makes the search and agent tools return the API's
+`?output=json` (HTTP only) makes the search, extract and agent tools return the API's
 JSON response as their text content, instead of the Markdown written for a
 model. Use it with automation clients that parse a tool result into fields:
 
@@ -721,6 +721,7 @@ result.
 | `include_audio` | boolean |  |  | `false` |
 | `mode` | string |  | `standard` / `advanced` / `auto` | omitted (API uses `standard`) |
 | `include_links` | object |  | `scope` (`prefer_internal` / `prefer_external`), `max_links` (1–1000) | `{}` → `prefer_internal`, `200` |
+| `include_html` | object |  | `type` (`raw`) | omitted (no HTML) |
 
 Choosing `mode`:
 
@@ -738,6 +739,17 @@ of `standard`; `auto` bills each URL at the mode it used. With `advanced` or
 `auto`, raise `timeout` (e.g. 60). Each result shows its `resolved_mode`, and
 the meta line's `billed:` counts come from `meta.usage.successful_by_mode`,
 which is authoritative for billing.
+
+`include_html: {}` returns each page's raw HTML as fetched, on successful
+results for HTML pages only; each page's HTML is at most 10MB, and longer HTML
+is truncated from the end. Text output appends it as the last section of each
+result, in a fenced code block, without shortening it, so a single page can run
+to hundreds of thousands of characters; clients that cap tool output may save
+it to a file or cut it. JSON output (`?output=json`) returns the API's response
+as is. The tool accepts only `{}` or `{"type": "raw"}`: `true`, a `null` type
+and unknown keys are refused. Over HTTP, an `include_html` call takes one URL
+(call `extract` once per URL), and a server handles one such call at a time;
+another one waits up to 20 seconds, then fails with a message to retry.
 
 #### `image_search`
 

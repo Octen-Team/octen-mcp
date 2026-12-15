@@ -177,8 +177,12 @@ export interface CreateServerOptions {
    * per request, so a closure keeps one caller's address off another's call.
    */
   getForwardHeaders?: () => Record<string, string> | undefined;
-  /** `json` returns the API's JSON response from the search and agent tools; see {@link HandlerContext.output}. */
+  /** `json` returns the API's JSON response from the search, extract and agent tools; see {@link HandlerContext.output}. */
   output?: OutputFormat;
+  /** HTTP only; see {@link HandlerContext.responseSettled}. */
+  responseSettled?: Promise<void>;
+  /** HTTP only; see {@link HandlerContext.closeResponse}. */
+  closeResponse?: () => void;
   /**
    * Restrict this server instance to these tool names; omitted means all.
    *
@@ -272,6 +276,8 @@ export function createOctenServer(opts: CreateServerOptions): Server {
       forward: opts.getForwardHeaders?.(),
       signal: extra.signal,
       output: opts.output,
+      responseSettled: opts.responseSettled,
+      closeResponse: opts.closeResponse,
     };
     const progressToken = req.params._meta?.progressToken;
     if (progressToken !== undefined) {

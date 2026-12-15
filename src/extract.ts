@@ -9,8 +9,9 @@
  * None of these are in Firecrawl / Exa / Tavily today.
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, type HandlerContext } from "./http.js";
+import { requestJson, OctenHttpError, bodyReadFailure, missingKeyMessage, nonEnvelopeFailure, type HandlerContext } from "./http.js";
 import { jsonResponse } from "./output.js";
+import { acquireHtmlSlot, releaseWhenSettled, HTML_BUSY_MESSAGE } from "./htmlGate.js";
 import { formatMediaList, formatMediaItem } from "./search.js";
 
 const API_KEY = process.env.OCTEN_API_KEY;
@@ -134,6 +135,18 @@ keywords: read page, fetch url, scrape, page content, article text, parse webpag
           },
         },
       },
+      // No `default` on `type`, for the same reason as `mode`.
+      include_html: {
+        type: "object",
+        description:
+          "Pass `{}` to also return each page's raw HTML as fetched; omit it otherwise. " +
+          "Present only on successful results for HTML pages; at most 10MB per page, longer HTML is truncated from the end. " +
+          "Use it only when you need the page source (markup, CSS class names, meta tags, embedded data): " +
+          "it can be very large, and `full_content` already has the page text.",
+        properties: {
+          type: { type: "string", enum: ["raw"], description: "raw: the HTML as fetched. The only value." },
+        },
+      },
     },
     required: ["urls"],
   },
@@ -150,6 +163,7 @@ interface ExtractArgs {
   include_audio?: boolean;
   mode?: "standard" | "advanced" | "auto";
   include_links?: { scope?: "prefer_internal" | "prefer_external"; max_links?: number };
+  include_html?: { type?: "raw" };
 }
 
 /** Handler — POSTs to Octen Extract and reshapes the response for the LLM. */
@@ -176,6 +190,17 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
     );
   }
 
+  // Same reason as `include_links`: covers direct callers that skip the schema validator.
+  const html = args.include_html as unknown;
+  if (html !== undefined && (html === null || typeof html !== "object" || Array.isArray(html) ||
+      ("type" in html && (html as { type: unknown }).type !== "raw"))) {
+    return errorResult(`\`include_html\` must be an object whose \`type\`, if given, is "raw" (\`{}\` works), got ${JSON.stringify(html)}`);
+  }
+  // A 10 MB page adds about 300 MB at peak in this process; several in one response can exhaust the heap.
+  if (html !== undefined && ctx?.transport === "http" && Array.isArray(args.urls) && args.urls.length > 1) {
+    return errorResult(`On this server, \`include_html\` takes one URL per call (got ${args.urls.length}): call extract once per URL to get each page's HTML.`);
+  }
+
   // When a transport supplies ctx, it is authoritative — no env fallback. The
   // stdio entry resolves the env key into ctx itself; falling back here would
   // let an unauthenticated HTTP caller silently ride the deployment's own
@@ -197,7 +222,27 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
   if (args.include_audio !== undefined)   body.include_audio = args.include_audio;
   if (args.mode !== undefined)            body.mode = args.mode;
   if (args.include_links !== undefined)   body.include_links = args.include_links;
+  if (args.include_html !== undefined)    body.include_html = args.include_html;
 
+  if (args.include_html === undefined || ctx?.transport !== "http") return dispatch(args, body, apiKey, ctx);
+  const send = ctx.sendProgress;
+  const slot = await acquireHtmlSlot(ctx.signal, send && ((count, sec) => {
+    void send(count, `Waiting for another include_html extract on this server to finish (${sec}s)`).catch(() => {});
+  }));
+  if (!slot.ok) {
+    return errorResult(slot.reason === "timeout" ? HTML_BUSY_MESSAGE : "Octen Extract: cancelled before the request was sent");
+  }
+  try {
+    return await dispatch(args, body, apiKey, ctx);
+  } finally {
+    releaseWhenSettled(slot.release, ctx.responseSettled, ctx.closeResponse);
+  }
+}
+
+/** Send the request and shape the response; everything after the argument checks. */
+async function dispatch(
+  args: ExtractArgs, body: Record<string, unknown>, apiKey: string, ctx: HandlerContext | undefined,
+): Promise<CallToolResult> {
   const perUrlSec = args.timeout ?? EXTRACT_SERVER_TIMEOUT_DEFAULT_SEC;
   const headroomSec = args.mode === "advanced" || args.mode === "auto"
     ? EXTRACT_ADVANCED_CLIENT_HEADROOM_SEC
@@ -205,7 +250,10 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
 
   let resp: Response;
   try {
-    resp = await postJson({
+    resp = await requestJson({
+      method: "POST",
+      retry: "read",
+      signal: ctx?.signal,
       apiKey,
       forward: ctx?.forward,
       path: "/extract",
@@ -223,9 +271,17 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
 
   // Octen returns the envelope even on errors (code: 401, 429, etc.),
   // so we read the body regardless of HTTP status.
+  // JSON output with HTML returns the upstream text as is: one fewer copy of a body that can reach 50 MiB.
+  const passRaw = ctx?.output === "json" && args.include_html !== undefined;
   let data: any;
+  let raw: string | undefined;
   try {
-    data = await resp.json();
+    if (passRaw) {
+      raw = await resp.text();
+      data = JSON.parse(raw);
+    } else {
+      data = await resp.json();
+    }
   } catch (e) {
     // Body reads fail three distinct ways (deadline abort, connection torn
     // down mid-stream, genuinely malformed bytes); bodyReadFailure names
@@ -241,7 +297,11 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
     );
   }
 
-  if (ctx?.output === "json") return jsonResponse("Octen Extract", resp, data);
+  if (ctx?.output === "json") {
+    if (raw === undefined) return jsonResponse("Octen Extract", resp, data);
+    const outage = nonEnvelopeFailure("Octen Extract", resp, data);
+    return outage ? errorResult(outage) : { content: [{ type: "text", text: raw }] };
+  }
 
   // Format each result as readable markdown so the LLM can use it directly,
   // without a separate huge JSON dump (which previously made models reach for
@@ -298,8 +358,24 @@ function formatResult(r: any, idx: number, total: number): string {
     lines.push(`\n### Content\n${r.full_content}`);
   }
   lines.push(...formatLinks(r.links));
+  lines.push(...formatHtml(r.html));
 
   return lines.join("\n");
+}
+
+/** `html.content` verbatim in a fenced block; no MCP-side cap, the API already limits it. */
+function formatHtml(html: unknown): string[] {
+  const content = (html as { content?: unknown } | null | undefined)?.content;
+  if (typeof content !== "string" || content === "") return [];
+  // A backtick fence longer than any backtick run inside cannot be closed by the page (CommonMark).
+  let longestRun = 0;
+  for (let i = 0, run = 0; i < content.length; i++) {
+    run = content.charCodeAt(i) === 96 ? run + 1 : 0;
+    if (run > longestRun) longestRun = run;
+  }
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  const body = /[\r\n]$/.test(content) ? content : `${content}\n`;
+  return [`\n### HTML (${content.length} characters)`, `${fence}html\n${body}${fence}`];
 }
 
 /** `links[]` as a list; the count is capped upstream by `max_links`, so all are shown. */

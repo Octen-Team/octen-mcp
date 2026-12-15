@@ -231,7 +231,7 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
   try {
     return await dispatch(args, body, apiKey, ctx);
   } finally {
-    releaseWhenSettled(slot.release, ctx.responseSettled);
+    releaseWhenSettled(slot.release, ctx.responseSettled, ctx.closeResponse);
   }
 }
 

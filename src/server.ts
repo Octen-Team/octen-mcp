@@ -181,6 +181,8 @@ export interface CreateServerOptions {
   output?: OutputFormat;
   /** HTTP only; see {@link HandlerContext.responseSettled}. */
   responseSettled?: Promise<void>;
+  /** HTTP only; see {@link HandlerContext.closeResponse}. */
+  closeResponse?: () => void;
   /**
    * Restrict this server instance to these tool names; omitted means all.
    *
@@ -275,6 +277,7 @@ export function createOctenServer(opts: CreateServerOptions): Server {
       signal: extra.signal,
       output: opts.output,
       responseSettled: opts.responseSettled,
+      closeResponse: opts.closeResponse,
     };
     const progressToken = req.params._meta?.progressToken;
     if (progressToken !== undefined) {

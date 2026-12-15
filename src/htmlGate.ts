@@ -82,13 +82,16 @@ export function acquireHtmlSlot(signal?: AbortSignal, onWaiting?: (count: number
   });
 }
 
-/** Release when the response closes, or after a fallback delay if nothing ever reports it. */
-export function releaseWhenSettled(release: () => void, settled?: Promise<void>): void {
+/** Release when the response closes; after a fallback delay, close a stalled response and release. */
+export function releaseWhenSettled(release: () => void, settled?: Promise<void>, close?: () => void): void {
   if (!settled) {
     release();
     return;
   }
-  const fallback = setTimeout(release, timing.settleFallbackMs);
+  const fallback = setTimeout(() => {
+    close?.();
+    release();
+  }, timing.settleFallbackMs);
   fallback.unref?.();
   void settled.then(() => {
     clearTimeout(fallback);

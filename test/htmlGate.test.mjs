@@ -42,7 +42,13 @@ function gatedFetch() {
 /** An HTTP ctx whose response "closes" when the test calls `close()`. */
 function httpCtx(extra = {}) {
   const settled = deferred();
-  return { ctx: { apiKey: "k", transport: "http", responseSettled: settled.promise, ...extra }, close: settled.resolve };
+  let closes = 0;
+  const closeResponse = () => { closes++; settled.resolve(); };
+  return {
+    ctx: { apiKey: "k", transport: "http", responseSettled: settled.promise, closeResponse, ...extra },
+    close: settled.resolve,
+    closedByServer: () => closes,
+  };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -219,6 +225,40 @@ test("the slot is released by the fallback timer if the response never reports c
   calls[0].reply(OK); await pa;
   await new Promise((r) => setTimeout(r, 40));
   assert.equal(_htmlGateStateForTests().busy, false);
+  assert.equal(a.closedByServer(), 1, "the stalled response must be closed before the slot moves on");
+});
+
+test("the server passes the response's close hook through to extract", async () => {
+  _setHtmlGateTimingForTests({ queueWaitMs: 5_000, progressEveryMs: 5_000, settleFallbackMs: 20 });
+  const { createOctenServer } = await import("../dist/server.js");
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const calls = gatedFetch();
+  let closes = 0;
+  const settled = deferred();
+  const server = createOctenServer({
+    getApiKey: () => "k", transport: "http", responseSettled: settled.promise,
+    closeResponse: () => { closes++; settled.resolve(); },
+  });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(st), client.connect(ct)]);
+  const pr = client.callTool({ name: "extract", arguments: { urls: URLS, include_html: {} } });
+  await until(() => calls.length === 1, "the request");
+  calls[0].reply(OK); await pr;
+  await until(() => closes === 1, "the fallback to close the response");
+  await client.close(); await server.close();
+});
+
+test("a response that closes normally is not closed by the server", async () => {
+  const calls = gatedFetch();
+  const a = httpCtx();
+  const pa = handleExtract({ urls: URLS, include_html: {} }, a.ctx);
+  await until(() => calls.length === 1, "the request");
+  calls[0].reply(OK); await pa;
+  a.close(); await tick(); await tick();
+  assert.equal(_htmlGateStateForTests().busy, false);
+  assert.equal(a.closedByServer(), 0);
 });
 
 test("closing the response more than once, or after the fallback, releases only once", async () => {

@@ -569,6 +569,8 @@ export interface HandlerContext {
   signal?: AbortSignal;
   /** HTTP only: resolves when this request's response has closed. */
   responseSettled?: Promise<void>;
+  /** HTTP only: ends this request's response; used when it has stalled. */
+  closeResponse?: () => void;
   /** Set only when the client asked for progress (sent a progressToken). */
   sendProgress?: (progress: number, message: string) => Promise<void>;
   /** `json`: the search, extract and agent tools return the API's JSON response instead of Markdown; errors stay text. */

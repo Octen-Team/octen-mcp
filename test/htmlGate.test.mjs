@@ -93,6 +93,23 @@ test("calls without include_html, and stdio calls, never wait", async () => {
   calls[0].reply(OK); await pa; a.close();
 });
 
+// One 10 MB page already adds about 300 MB at peak; several can exhaust the heap (live test record, 2026-12-15).
+test("over HTTP, include_html takes one URL per call; stdio and calls without it are not limited", async () => {
+  const calls = gatedFetch();
+  const two = ["https://a.example", "https://b.example"];
+  const out = await handleExtract({ urls: two, include_html: {} }, httpCtx().ctx);
+  assert.equal(out.isError, true);
+  assert.equal(textOf(out), "On this server, `include_html` takes one URL per call (got 2): call extract once per URL to get each page's HTML.");
+  assert.equal(calls.length, 0, "the refused call must not reach the API");
+  assert.equal(_htmlGateStateForTests().busy, false, "the refused call must not take the slot");
+  const plain = handleExtract({ urls: two }, httpCtx().ctx);
+  const stdio = handleExtract({ urls: two, include_html: {} }, { apiKey: "k", transport: "stdio" });
+  await until(() => calls.length === 2, "the unlimited requests");
+  calls[0].reply(OK); calls[1].reply(OK);
+  assert.equal((await plain).isError, undefined);
+  assert.equal((await stdio).isError, undefined);
+});
+
 test("a queued call that is cancelled leaves the queue without sending", async () => {
   const calls = gatedFetch();
   const a = httpCtx();

@@ -747,9 +747,9 @@ result, in a fenced code block, without shortening it, so a single page can run
 to hundreds of thousands of characters; clients that cap tool output may save
 it to a file or cut it. JSON output (`?output=json`) returns the API's response
 as is. The tool accepts only `{}` or `{"type": "raw"}`: `true`, a `null` type
-and unknown keys are refused. Over HTTP, a server handles one `include_html`
-call at a time; another one waits up to 20 seconds, then fails with a message
-to retry.
+and unknown keys are refused. Over HTTP, an `include_html` call takes one URL
+(call `extract` once per URL), and a server handles one such call at a time;
+another one waits up to 20 seconds, then fails with a message to retry.
 
 #### `image_search`
 

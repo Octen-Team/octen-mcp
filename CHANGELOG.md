@@ -18,8 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **One `include_html` extract at a time per HTTP server.** A response can be
-  very large, so the hosted server runs these calls one by one; a call that
+- **Over HTTP, `include_html` takes one URL per call, one call at a time per
+  server.** A response can be very large, so a call with several URLs is
+  refused with a message to call once per URL, and the server runs these calls
+  one by one; a call that
   waits more than 20 seconds fails with a message to retry, and sends progress
   notifications while it waits if the client asked for them. Other calls are
   not affected, and stdio does not queue.

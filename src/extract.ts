@@ -196,6 +196,10 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
       ("type" in html && (html as { type: unknown }).type !== "raw"))) {
     return errorResult(`\`include_html\` must be an object whose \`type\`, if given, is "raw" (\`{}\` works), got ${JSON.stringify(html)}`);
   }
+  // A 10 MB page adds about 300 MB at peak in this process; several in one response can exhaust the heap.
+  if (html !== undefined && ctx?.transport === "http" && Array.isArray(args.urls) && args.urls.length > 1) {
+    return errorResult(`On this server, \`include_html\` takes one URL per call (got ${args.urls.length}): call extract once per URL to get each page's HTML.`);
+  }
 
   // When a transport supplies ctx, it is authoritative — no env fallback. The
   // stdio entry resolves the env key into ctx itself; falling back here would

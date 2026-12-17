@@ -36,6 +36,24 @@ const SEARCH_TIMEOUT_SEC = 30;
 const BROAD_SEARCH_TIMEOUT_SEC = 120;
 const BROAD_SEARCH_TIMEOUT_MAX_SEC = 300;
 
+/**
+ * `user_location` as /search, /search-premier, /broad-search (`search_options`)
+ * and /image-search accept it: the shape of `PlaceUserLocation` in the
+ * /place-search API reference, and its wording except `country`, which the API
+ * refuses when unrecognised.
+ */
+export const userLocationProperty = {
+  type: "object",
+  description: "The approximate location of the user.",
+  properties: {
+    type: { type: "string", enum: ["approximate"], description: "The kind of location. The only accepted value is `approximate`." },
+    city: { type: "string", description: "Free text city name." },
+    region: { type: "string", description: "Free text region, such as a state or province." },
+    country: { type: "string", description: "A two-letter ISO 3166-1 alpha-2 country code, or a country name." },
+    timezone: { type: "string", description: "An IANA time zone." },
+  },
+};
+
 /** Tool advertisement — clients see this in the list-tools response. */
 export const searchTool: Tool = {
   name: "search",
@@ -184,6 +202,7 @@ keywords: web search, search the web, look up, find, check, fact, current inform
         default: false,
         description: "Return image URLs (and a cover image) found on each result page.",
       },
+      user_location: userLocationProperty,
       timeout: {
         type: "integer",
         minimum: 1,
@@ -229,6 +248,14 @@ interface FullContentOptions {
   max_tokens?: number;
 }
 
+export interface UserLocation {
+  type?: "approximate";
+  city?: string;
+  region?: string;
+  country?: string;
+  timezone?: string;
+}
+
 interface SearchArgs {
   query: string;
   result_type?: "standard" | "dynamic";
@@ -247,6 +274,7 @@ interface SearchArgs {
   highlight?: HighlightOptions;
   full_content?: FullContentOptions;
   include_images?: boolean;
+  user_location?: UserLocation;
   timeout?: number;
 }
 

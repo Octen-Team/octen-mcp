@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.1] — 2026-12-17
+
+### Added
+
+- **`user_location` (the approximate location of the user) on Web Search,
+  Web Search Premier, Broad Search (`search_options`) and Image Search**,
+  through the `search`, `premier_search`, `broad_search` and `image_search`
+  tools. It takes `type` (`approximate`), `city`, `region`, `country` (a
+  two-letter ISO 3166-1 alpha-2 code or a country name) and `timezone`, the
+  same shape as on `place_search`. Requests that leave it out are unchanged.
+
 ## [0.12.0] — 2026-12-14
 
 ### Added

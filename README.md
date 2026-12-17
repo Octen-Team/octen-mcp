@@ -538,6 +538,7 @@ reorders your filters — you get the API's answer.
 | `highlight` | object |  | `enable`, `max_tokens` |  |
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `include_images` | boolean |  |  | `false` |
+| `user_location` | object |  | `type` (`approximate`), `city`, `region`, `country`, `timezone` |  |
 | `timeout` | integer |  | 1–60 | `30` |
 
 `result_type: standard` returns results as the other parameters specify.
@@ -567,6 +568,7 @@ value is refused before the request is sent.
 | `highlight` | object |  | `enable`, `max_tokens` |  |
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `include_images` | boolean |  |  | `false` |
+| `user_location` | object |  | `type` (`approximate`), `city`, `region`, `country`, `timezone` |  |
 | `timeout` | integer |  | 1–60 | `30` |
 
 `/search-premier` is documented as a drop-in for `/search`: the same request
@@ -599,8 +601,8 @@ default and this one when ranking quality is what is missing.
 | `timeout` | integer |  | 1–60 | `30` |
 
 `/news-search` is its own endpoint, so this is a different parameter set from
-`search`: no `include_text`/`exclude_text`, `format`, `safesearch` or
-`include_images`, and `subjects` on top. Omit `subjects` to take the API's
+`search`: no `include_text`/`exclude_text`, `format`, `safesearch`,
+`include_images`, `result_type` or `user_location`, and `subjects` on top. Omit `subjects` to take the API's
 default (on, 2 storylines, 5 supporting articles each).
 
 #### `business_search`
@@ -700,6 +702,7 @@ highlights, full content and images at roughly twice the latency.
 | `highlight` | object |  | `enable`, `max_tokens` |  |
 | `full_content` | object |  | `enable`, `max_tokens` |  |
 | `include_images` | boolean |  |  | `false` |
+| `user_location` | object |  | `type` (`approximate`), `city`, `region`, `country`, `timezone` |  |
 | `timeout` | integer |  | 1–300 | `120` |
 
 `result_type` is sent inside `search_options`, so it applies to every
@@ -707,6 +710,8 @@ sub-query. It means what it does on `search`: `standard` returns results as the
 other parameters specify, while `dynamic` treats `count` as a maximum per
 sub-query (fewer may come back) and Octen may adjust the highlight length per
 result.
+
+`user_location` is sent inside `search_options` too, for every sub-query.
 
 #### `extract`
 
@@ -763,6 +768,7 @@ another one waits up to 20 seconds, then fails with a message to retry.
 | `include_domains` | array |  |  |  |
 | `exclude_domains` | array |  |  |  |
 | `safesearch` | string |  | `off` / `strict` | `"strict"` |
+| `user_location` | object |  | `type` (`approximate`), `city`, `region`, `country`, `timezone` |  |
 | `timeout` | integer |  | 1–60 | `30` |
 
 #### `design_search`

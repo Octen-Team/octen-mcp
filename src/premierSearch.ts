@@ -23,6 +23,7 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import {
   formatResult, formatMeta, errorResult, renderEach, resultEntries, sharedSearchProperties,
+  type UserLocation,
 } from "./search.js";
 import {
   postJson, OctenHttpError, bodyReadFailure, nonEnvelopeFailure, isOctenEnvelope, missingKeyMessage,
@@ -62,7 +63,7 @@ keywords: premier search, deeper search, higher accuracy, rerank, exact page, sp
         "count", "include_domains", "exclude_domains", "include_text", "exclude_text",
         "time_basis", "time_range", "start_time", "end_time",
         "format", "safesearch", "language", "highlight", "full_content",
-        "include_images", "timeout",
+        "include_images", "user_location", "timeout",
       ),
     },
     required: ["query"],
@@ -87,6 +88,7 @@ interface PremierSearchArgs {
   highlight?: { enable?: boolean; max_tokens?: number };
   full_content?: { enable?: boolean; max_tokens?: number };
   include_images?: boolean;
+  user_location?: UserLocation;
   timeout?: number;
 }
 

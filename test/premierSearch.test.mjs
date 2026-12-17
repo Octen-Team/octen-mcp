@@ -318,11 +318,13 @@ test("premier_search: declares exactly the parameters /search-premier documents"
   // plus `timeout`, which is this server's own deadline. Most of these are
   // shared out of `search`'s schema; this list is what stops a parameter that
   // `search` grows later from arriving here without the reference saying so.
+  // The API accepts user_location on /search-premier (checked against production
+  // on 2026-12-17); the API reference does not list it yet. Do not merge until it does.
   assert.deepEqual(Object.keys(premierSearchTool.inputSchema.properties).sort(), [
     "count", "end_time", "exclude_domains", "exclude_text", "format", "full_content",
     "highlight", "include_domains", "include_images", "include_text", "language",
     "query", "result_type", "safesearch", "start_time", "time_basis", "time_range",
-    "timeout",
+    "timeout", "user_location",
   ]);
   assert.deepEqual(premierSearchTool.inputSchema.required, ["query"]);
 });

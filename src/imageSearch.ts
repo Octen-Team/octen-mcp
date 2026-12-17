@@ -15,7 +15,7 @@
  * as search; `meta` sits at the top level (sibling of `data`).
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { formatMeta, errorResult } from "./search.js";
+import { formatMeta, errorResult, userLocationProperty, type UserLocation } from "./search.js";
 import { postJson, OctenHttpError, bodyReadFailure, missingKeyMessage, type HandlerContext } from "./http.js";
 import { jsonResponse } from "./output.js";
 
@@ -91,6 +91,7 @@ keywords: find images, image search, photos, pictures, screenshots, visual refer
         default: "strict",
         description: "Adult-content filter. Default strict.",
       },
+      user_location: userLocationProperty,
       timeout: {
         type: "integer",
         minimum: 1,
@@ -114,6 +115,7 @@ interface ImageSearchArgs {
   include_domains?: string[];
   exclude_domains?: string[];
   safesearch?: "off" | "strict";
+  user_location?: UserLocation;
   timeout?: number;
 }
 

@@ -35,6 +35,10 @@ jobs:
           PKG=$(node -p "require('./package.json').version")
           test "$TAG" = "$PKG" || { echo "tag $TAG != package.json $PKG"; exit 1; }
 
+      # The registry job runs after npm publishes, so a drifted server.json has to stop the release here.
+      - name: Check plugin manifests and server.json
+        run: node scripts/check-plugin-manifests.mjs
+
       - name: Publish to npm with provenance
         run: npm publish --provenance --access public
 
@@ -44,3 +48,12 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  mcp-registry:
+    needs: publish
+    # A prerelease would become the registry's latest, since it sorts above the last release.
+    if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mcp-registry.yml

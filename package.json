@@ -34,7 +34,7 @@
     "test": "node --test test/*.test.mjs",
     "check:plugin": "node scripts/check-plugin-manifests.mjs",
     "sync:plugin": "node scripts/sync-plugin-manifests.mjs",
-    "version": "node scripts/sync-plugin-manifests.mjs && git add .claude-plugin plugin.json .cursor-plugin",
+    "version": "node scripts/sync-plugin-manifests.mjs && git add .claude-plugin plugin.json .cursor-plugin server.json",
     "prepublishOnly": "npm run build",
     "dev:http": "tsc && node dist/httpServer.js"
   },

@@ -4,6 +4,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/octen-mcp.svg)](https://www.npmjs.com/package/octen-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/Octen-Team/octen-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Octen-Team/octen-mcp/actions/workflows/ci.yml)
+[![octen-mcp MCP server](https://glama.ai/mcp/servers/Octen-Team/octen-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Octen-Team/octen-mcp)
 
 MCP server for **Octen**. Plug it into Claude, Cursor, VS Code, Windsurf, or any MCP client to give your agent live web search and URL extraction.
 

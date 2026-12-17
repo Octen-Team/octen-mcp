@@ -189,6 +189,41 @@ if (mcp) {
   }
 }
 
+// server.json is the official MCP Registry entry, published by CI on each release.
+// Its versions must match package.json; the registry caps descriptions at 100 characters.
+let server;
+try {
+  server = read("server.json");
+  if (server === null || typeof server !== "object" || Array.isArray(server)) {
+    problems.push("server.json is not a JSON object");
+    server = undefined;
+  }
+} catch (err) {
+  problems.push(`server.json is missing or unparseable: ${err.message}`);
+}
+if (server) {
+  if (typeof pkg.mcpName !== "string" || pkg.mcpName === "") {
+    problems.push("package.json has no mcpName; the registry verifies npm ownership with it");
+  } else if (server.name !== pkg.mcpName) {
+    problems.push(`server.json name is ${server.name}, package.json mcpName is ${pkg.mcpName}`);
+  }
+  if (server.version !== pkg.version) {
+    problems.push(`server.json version is ${server.version}, package.json is ${pkg.version}`);
+  }
+  const npmEntry = (server.packages ?? []).find((p) => p.registryType === "npm" && p.identifier === pkg.name);
+  if (!npmEntry) problems.push(`server.json lists no npm package ${pkg.name}`);
+  else if (npmEntry.version !== pkg.version) {
+    problems.push(`server.json npm package ${pkg.name} version is ${npmEntry.version}, package.json is ${pkg.version}`);
+  }
+  if (!(server.remotes ?? []).some((r) => r.type === "streamable-http" && r.url === "https://mcp.octen.ai/mcp")) {
+    problems.push("server.json remotes do not include https://mcp.octen.ai/mcp as streamable-http");
+  }
+  const chars = typeof server.description === "string" ? server.description.length : 0;
+  if (chars < 1 || chars > 100) {
+    problems.push(`server.json description is ${chars} characters; the registry allows 1 to 100`);
+  }
+}
+
 if (problems.length) {
   console.error("plugin manifest check failed:");
   for (const p of problems) console.error(`  - ${p}`);

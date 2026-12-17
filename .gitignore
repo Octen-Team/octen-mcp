@@ -8,7 +8,6 @@ dist/
 .idea/
 .vscode/
 coverage/
-server.json
 
 # Behavioural eval suite for the Claude Code plugin. Kept out of the repository
 # deliberately: it is a development aid, not part of what the plugin ships.

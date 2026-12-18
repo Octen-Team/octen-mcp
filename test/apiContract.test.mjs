@@ -299,8 +299,6 @@ const DOCUMENTED_PARAMS = {
   // bodies we build are asserted against the documented shapes elsewhere.
   // `inputs[]` flattens to three: `query` is `inputs.data` for a text input,
   // `image_url` is `inputs.url`, `image_data` is `inputs.data` for an image.
-  // The API accepts user_location on /image-search (checked against production
-  // on 2026-12-17); the API reference does not list it yet. Do not merge until it does.
   image_search: ["query", "image_url", "image_data", "count",
                  "include_domains", "exclude_domains", "safesearch", "user_location"],
   video_search: ["query", "count", "time_range", "start_time", "end_time", "safesearch"],
@@ -310,8 +308,6 @@ const DOCUMENTED_PARAMS = {
   extract: ["urls", "query", "max_age_seconds", "format", "timeout",
             "include_images", "include_videos", "include_audio", "mode", "include_links",
             "include_html"],
-  // The API accepts user_location on /search-premier (checked against production
-  // on 2026-12-17); the API reference does not list it yet. Do not merge until it does.
   premier_search: ["query", "result_type", "count", "include_domains", "exclude_domains",
                    "include_text", "exclude_text", "time_basis", "time_range",
                    "start_time", "end_time", "language", "highlight", "full_content",

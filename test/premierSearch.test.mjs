@@ -314,15 +314,16 @@ test("premier_search: `results` that is not a list is an empty result, not a cra
 });
 
 test("premier_search: declares exactly the parameters /search-premier documents", () => {
-  // Transcribed from docs.octen.ai/api-reference/search-premier (2026-11-23),
-  // plus `timeout`, which is this server's own deadline. Most of these are
-  // shared out of `search`'s schema; this list is what stops a parameter that
-  // `search` grows later from arriving here without the reference saying so.
+  // Transcribed from docs.octen.ai/api-reference/search-premier (2026-11-23;
+  // user_location 2026-12-18), plus `timeout`, which is this server's own
+  // deadline. Most of these are shared out of `search`'s schema; this list is
+  // what stops a parameter that `search` grows later from arriving here without
+  // the reference saying so.
   assert.deepEqual(Object.keys(premierSearchTool.inputSchema.properties).sort(), [
     "count", "end_time", "exclude_domains", "exclude_text", "format", "full_content",
     "highlight", "include_domains", "include_images", "include_text", "language",
     "query", "result_type", "safesearch", "start_time", "time_basis", "time_range",
-    "timeout",
+    "timeout", "user_location",
   ]);
   assert.deepEqual(premierSearchTool.inputSchema.required, ["query"]);
 });

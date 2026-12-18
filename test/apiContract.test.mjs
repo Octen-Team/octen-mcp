@@ -79,8 +79,8 @@ const DOCUMENTED = {
     },
   },
   // Not a search variant: the web filters nest under `web_search` instead of
-  // sitting beside `query`, and the location parameters have no counterpart
-  // anywhere else — which is why none of this is shared out of search's schema.
+  // sitting beside `query`, and the coordinates have no counterpart anywhere
+  // else — which is why none of this is shared out of search's schema.
   place_search: {
     tool: placeSearchTool,
     fields: {
@@ -300,7 +300,7 @@ const DOCUMENTED_PARAMS = {
   // `inputs[]` flattens to three: `query` is `inputs.data` for a text input,
   // `image_url` is `inputs.url`, `image_data` is `inputs.data` for an image.
   image_search: ["query", "image_url", "image_data", "count",
-                 "include_domains", "exclude_domains", "safesearch"],
+                 "include_domains", "exclude_domains", "safesearch", "user_location"],
   video_search: ["query", "count", "time_range", "start_time", "end_time", "safesearch"],
   // `messages` flattens to `query`: one user message; history goes through previous_task_id.
   search_agent: ["query", "tier", "response_format", "previous_task_id", "stream"],
@@ -311,7 +311,7 @@ const DOCUMENTED_PARAMS = {
   premier_search: ["query", "result_type", "count", "include_domains", "exclude_domains",
                    "include_text", "exclude_text", "time_basis", "time_range",
                    "start_time", "end_time", "language", "highlight", "full_content",
-                   "format", "safesearch", "include_images"],
+                   "format", "safesearch", "include_images", "user_location"],
   design_search: ["query", "images", "web_search"],
   place_search: ["query", "places", "web_search", "user_location", "latitude", "longitude", "radius"],
 };

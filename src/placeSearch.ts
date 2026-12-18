@@ -3,11 +3,12 @@
  * (https://docs.octen.ai/api-reference/place-search).
  *
  * Not a web-search variant, which is why it shares nothing with `search`'s
- * schema. Three things differ. Places are the output and web pages are opt-in
- * (`web_search.enable` defaults to false, the inverse of every other search
- * here). The web filters nest under `web_search` rather than sitting beside
- * `query`. And it takes a location — coordinates with an optional radius, or
- * an approximate city — which nothing else does.
+ * schema. Places are the output and web pages are opt-in (`web_search.enable`
+ * defaults to false, the inverse of every other search here), the web filters
+ * nest under `web_search` rather than sitting beside `query`, and it takes
+ * coordinates with an optional radius. `user_location` has the same shape as
+ * on `search`, but its own wording: this endpoint documents `country` as free
+ * text.
  *
  * Same envelope (`{code, msg, data, meta}`) and `x-api-key` auth as search.
  */

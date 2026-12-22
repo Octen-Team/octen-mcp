@@ -22,8 +22,10 @@ function check(label, cond, detail = "") {
   if (!cond) failures++;
 }
 
-async function rpc(method, params, query = "") {
-  const res = await fetch(`${url}${query}`, {
+async function rpc(method, params, output) {
+  const target = new URL(url);
+  if (output) target.searchParams.set("output", output);
+  const res = await fetch(target, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "x-api-key": KEY },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -33,8 +35,8 @@ async function rpc(method, params, query = "") {
   return (data ? JSON.parse(data.slice(6)) : JSON.parse(text)).result;
 }
 
-async function call(name, args, query) {
-  const result = await rpc("tools/call", { name, arguments: args }, query);
+async function call(name, args, output) {
+  const result = await rpc("tools/call", { name, arguments: args }, output);
   const text = (result?.content ?? []).map((c) => c.text).join("\n");
   console.log(`     ${name} ${JSON.stringify(args)}: ${text.match(/request_id\W+([0-9A-Z]+)/)?.[1] ?? "no request id"}`);
   return { isError: result?.isError === true, text };
@@ -75,7 +77,7 @@ try {
   check("include_brand prints the brand before the content", !branded.isError && brand?.name && brand.colors && brand.fonts &&
     branded.text.indexOf("### Brand") < branded.text.indexOf("### Content"), branded.text);
 
-  const json = JSON.parse((await call("extract", { urls: [SITE], include_brand: true, timeout: 60 }, "?output=json")).text);
+  const json = JSON.parse((await call("extract", { urls: [SITE], include_brand: true, timeout: 60 }, "json")).text);
   check("json output has the brand of the same site", json.data.results[0].brand?.name === brand?.name, JSON.stringify(json).slice(0, 800));
 
   const plain = await call("extract", { urls: [PLAIN_TEXT], include_brand: true, timeout: 60 });
@@ -83,8 +85,9 @@ try {
     !plain.text.includes("### Brand") && new RegExp(`warning: .*${PLAIN_TEXT}`).test(plain.text), plain.text.slice(-600));
 
   const distances = async (places) => {
-    const r = await call("place_search", { query: "coffee shop", ...POINT, places }, "?output=json");
-    const d = JSON.parse(r.text).data.places.map((p) => p.distance).filter((m) => m !== undefined);
+    const r = await call("place_search", { query: "coffee shop", ...POINT, places }, "json");
+    // The API leaves out what it has no value for, so a card may come without a distance.
+    const d = JSON.parse(r.text).data.places.map((p) => p.distance).filter((m) => typeof m === "number");
     console.log(`     distances: ${d.join(", ")}`);
     return d;
   };

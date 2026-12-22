@@ -22,9 +22,9 @@ function check(label, cond, detail = "") {
   if (!cond) failures++;
 }
 
-async function rpc(method, params, output) {
+async function rpc(method, params, output = "text") {
   const target = new URL(url);
-  if (output) target.searchParams.set("output", output);
+  target.searchParams.set("output", output);
   const res = await fetch(target, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "x-api-key": KEY },
@@ -42,11 +42,9 @@ async function call(name, args, output) {
   return { isError: result?.isError === true, text };
 }
 
-/** Scripts a browser would run: no type, an empty one, JavaScript or a module; not JSON data blocks. */
+/** Script tags other than JSON data blocks, which a browser does not run. */
 const executableScripts = (html) =>
-  [...html.matchAll(/<script\b([^>]*)>/gi)].filter(([, attrs]) =>
-    ["", "module", "text/javascript", "application/javascript"]
-      .includes((attrs.match(/(?:^|\s)type\s*=\s*["']?([^"'\s>]*)/i)?.[1] ?? "").toLowerCase())).length;
+  (html.match(/<script\b[^>]*>/gi) ?? []).filter((tag) => !/\stype\s*=\s*["']?[^"'\s>]*json/i.test(tag)).length;
 
 const htmlOf = (text) => text.slice(text.indexOf("\n### HTML ("));
 const brandOf = (text) => JSON.parse(text.match(/\n### Brand\n(.+)\n/)?.[1] ?? "null");

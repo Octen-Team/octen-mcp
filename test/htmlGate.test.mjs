@@ -80,6 +80,32 @@ test("a second include_html call is not sent until the first one's response has 
   b.close();
 });
 
+test("sanitized HTML shares the slot with raw: the API caps both at 10 MB a page", async () => {
+  for (const [first, second] of [[{}, { type: "sanitized" }], [{ type: "sanitized" }, {}]]) {
+    const calls = gatedFetch();
+    const a = httpCtx(), b = httpCtx();
+    const pa = handleExtract({ urls: URLS, include_html: first }, a.ctx);
+    const pb = handleExtract({ urls: URLS, include_html: second }, b.ctx);
+    await until(() => calls.length === 1 && _htmlGateStateForTests().waiting === 1, "one sent and one queued");
+    calls[0].reply(OK); await pa; a.close();
+    await until(() => calls.length === 2, "the queued request");
+    calls[1].reply(OK); await pb; b.close();
+  }
+});
+
+test("include_brand on its own neither waits for the slot nor is held to one URL", async () => {
+  const calls = gatedFetch();
+  const a = httpCtx();
+  const held = handleExtract({ urls: URLS, include_html: {} }, a.ctx);
+  await until(() => calls.length === 1, "the held request");
+  const brand = handleExtract({ urls: ["https://a.example", "https://b.example"], include_brand: true }, httpCtx().ctx);
+  await until(() => calls.length === 2, "the brand request");
+  assert.deepEqual(JSON.parse(calls[1].init.body).include_brand, {});
+  calls[1].reply(OK);
+  assert.equal((await brand).isError, undefined);
+  calls[0].reply(OK); await held; a.close();
+});
+
 test("calls without include_html, and stdio calls, never wait", async () => {
   const calls = gatedFetch();
   const a = httpCtx();
@@ -94,12 +120,14 @@ test("calls without include_html, and stdio calls, never wait", async () => {
 });
 
 // One 10 MB page already adds about 300 MB at peak; several can exhaust the heap (live test record, 2026-12-15).
-test("over HTTP, include_html takes one URL per call; stdio and calls without it are not limited", async () => {
+test("over HTTP, include_html takes one URL per call; stdio and calls without it are not limited", { timeout: 10_000 }, async () => {
   const calls = gatedFetch();
   const two = ["https://a.example", "https://b.example"];
-  const out = await handleExtract({ urls: two, include_html: {} }, httpCtx().ctx);
-  assert.equal(out.isError, true);
-  assert.equal(textOf(out), "On this server, `include_html` takes one URL per call (got 2): call extract once per URL to get each page's HTML.");
+  for (const include_html of [{}, { type: "sanitized" }]) {
+    const out = await handleExtract({ urls: two, include_html }, httpCtx().ctx);
+    assert.equal(out.isError, true);
+    assert.equal(textOf(out), "On this server, `include_html` takes one URL per call (got 2): call extract once per URL to get each page's HTML.");
+  }
   assert.equal(calls.length, 0, "the refused call must not reach the API");
   assert.equal(_htmlGateStateForTests().busy, false, "the refused call must not take the slot");
   const plain = handleExtract({ urls: two }, httpCtx().ctx);
@@ -211,6 +239,7 @@ test("argument and key errors never take the slot", async () => {
     [{ urls: [], include_html: {} }, httpCtx().ctx],
     [{ urls: URLS, include_html: { type: "x" } }, httpCtx().ctx],
     [{ urls: URLS, include_html: {}, include_links: { max_links: 0 } }, httpCtx().ctx],
+    [{ urls: URLS, include_html: {}, include_brand: {} }, httpCtx().ctx],
     [{ urls: URLS, include_html: {} }, { ...httpCtx().ctx, apiKey: undefined }],
   ]) {
     const out = await handleExtract(args, ctx);

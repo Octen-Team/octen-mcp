@@ -1,5 +1,5 @@
 /**
- * extract's `include_html` (API reference of 2026-12-14): the parameter, the
+ * extract's `include_html` (API reference of 2026-12-22): the parameter, the
  * request body, and how the HTML comes back on text and json output.
  */
 import test from "node:test";
@@ -32,30 +32,33 @@ const URLS = ["https://example.com"];
 
 // ---- parameter -------------------------------------------------------------
 
-test("include_html is an object whose only field is type, with raw as its only value", () => {
+test("include_html is an object whose only field is type, with raw and sanitized as its values", () => {
   const p = extractTool.inputSchema.properties.include_html;
   assert.equal(p.type, "object");
   assert.deepEqual(Object.keys(p.properties), ["type"]);
-  assert.deepEqual(p.properties.type, { ...p.properties.type, type: "string", enum: ["raw"] });
+  assert.deepEqual(p.properties.type, { ...p.properties.type, type: "string", enum: ["raw", "sanitized"] });
   assert.equal(p.default, undefined, "a schema default is one some clients fill in themselves");
   assert.equal(p.properties.type.default, undefined);
   assert.match(p.description, /`\{\}`/, "the description must tell the model to pass {}");
+  assert.match(p.description, /`\{"type": "sanitized"\}`/, "and how to leave the scripts out");
 });
 
-test("the schema accepts {} and {type: raw} and refuses what the API reference does not describe", () => {
+test("the schema accepts {}, raw and sanitized, and refuses what the API reference does not describe", () => {
   const schema = extractTool.inputSchema;
   assert.equal(validateArgs(schema, { urls: URLS, include_html: {} }), null);
   assert.equal(validateArgs(schema, { urls: URLS, include_html: { type: "raw" } }), null);
+  assert.equal(validateArgs(schema, { urls: URLS, include_html: { type: "sanitized" } }), null);
   assert.match(validateArgs(schema, { urls: URLS, include_html: true }), /object/);
   assert.match(validateArgs(schema, { urls: URLS, include_html: { type: null } }), /include_html\.type/);
-  assert.match(validateArgs(schema, { urls: URLS, include_html: { type: "sanitized" } }), /raw/);
+  assert.match(validateArgs(schema, { urls: URLS, include_html: { type: "Sanitized" } }), /include_html\.type/);
+  assert.match(validateArgs(schema, { urls: URLS, include_html: { type: "" } }), /include_html\.type/);
   assert.match(validateArgs(schema, { urls: URLS, include_html: { type: "raw", foo: 1 } }), /include_html\.foo/);
 });
 
 // ---- request body ----------------------------------------------------------
 
 test("include_html is sent as given, and omitted when the caller omits it", async () => {
-  for (const include_html of [{}, { type: "raw" }]) {
+  for (const include_html of [{}, { type: "raw" }, { type: "sanitized" }]) {
     const attempts = scriptFetch();
     await handleExtract({ urls: URLS, include_html });
     assert.deepEqual(attempts[0].body, { urls: URLS, include_html });
@@ -66,7 +69,7 @@ test("include_html is sent as given, and omitted when the caller omits it", asyn
 });
 
 test("a direct call with a malformed include_html is refused without a request", async () => {
-  for (const include_html of [true, null, [], "raw", { type: "sanitized" }, { type: null }, { type: 1 }]) {
+  for (const include_html of [true, null, [], "raw", { type: "Sanitized" }, { type: "" }, { type: null }, { type: 1 }]) {
     const attempts = scriptFetch();
     const out = await handleExtract({ urls: URLS, include_html });
     assert.equal(out.isError, true, `include_html=${JSON.stringify(include_html)} was accepted`);

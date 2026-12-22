@@ -36,7 +36,7 @@ export const placeSearchTool: Tool = {
     destructiveHint: false,
   },
   description:
-    `Find real-world places and get each one back as a card: name, category, address, coordinates, phone, website, opening hours, status (open / closed / permanently closed), rating and review count. Pass \`latitude\` and \`longitude\` to search around a point — each card then carries its \`distance\` in metres — and \`radius\` to cap how far. When you only know the city, pass \`user_location\` instead. A query that names its own area ("ramen in Shinjuku") works without either.
+    `Find real-world places and get each one back as a card: name, category, address, coordinates, phone, website, opening hours, status (open / closed / permanently closed), rating and review count. Pass \`latitude\` and \`longitude\` to search around a point — each card then carries its \`distance\` in metres — with \`radius\` to cap how far and \`places.sort\` "distance" to list the nearest first. When you only know the city, pass \`user_location\` instead. A query that names its own area ("ramen in Shinjuku") works without either.
 
 USE FOR anything with a location: "coffee shops near me", "family-friendly restaurants", "museums in Lisbon", "is this place open on Sunday", "what's their phone number". The cards answer these directly — \`search\` would return pages *about* places that then have to be read.
 
@@ -89,7 +89,7 @@ keywords: places, near me, nearby, restaurant, cafe, coffee shop, bar, hotel, mu
       },
       places: {
         type: "object",
-        description: "What to return per place. Omit to use the server defaults.",
+        description: "Controls the place cards. Omit to use the server defaults.",
         properties: {
           count: {
             type: "integer",
@@ -97,6 +97,18 @@ keywords: places, near me, nearby, restaurant, cafe, coffee shop, bar, hotel, mu
             maximum: 20,
             default: 5,
             description: "Places to return (1-20).",
+          },
+          // No `default` on these two: omitted stays omitted, so the API applies its own.
+          mode: {
+            type: "string",
+            enum: ["standard", "lite"],
+            description: "Processing mode; omitted means standard. Leave it out unless the user asks for a mode.",
+          },
+          sort: {
+            type: "string",
+            enum: ["relevance", "distance"],
+            description:
+              "Order of the places; omitted means relevance. distance: nearest first, requires `latitude` and `longitude`.",
           },
         },
       },
@@ -175,7 +187,7 @@ interface PlaceSearchArgs {
   longitude?: number;
   radius?: number;
   user_location?: Record<string, unknown>;
-  places?: { count?: number };
+  places?: { count?: number; mode?: "standard" | "lite"; sort?: "relevance" | "distance" };
   web_search?: Record<string, unknown>;
   timeout?: number;
 }
@@ -249,6 +261,9 @@ export async function handlePlaceSearch(rawArgs: Record<string, unknown>, ctx?: 
   }
   if (args.radius !== undefined && !hasLat) {
     return errorResult("`radius` needs `latitude` and `longitude` — it measures from that point.");
+  }
+  if (args.places?.sort === "distance" && !hasLat) {
+    return errorResult('`places.sort` "distance" needs `latitude` and `longitude` — it measures from that point. Pass both, or omit `sort`.');
   }
 
   // When a transport supplies ctx, it is authoritative — no env fallback. The

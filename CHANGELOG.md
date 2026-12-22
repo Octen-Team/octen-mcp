@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.2] — 2026-12-22
+
+### Added
+
+- **`extract` takes `include_brand`.** Pass `true` to get the brand detected on
+  each page: name, logo, colors, fonts and light or dark color scheme. Text
+  output adds it before the content, as one line of JSON in which a string over
+  10,000 characters (a large inline logo) is replaced by its length; JSON
+  output returns it whole. Pages with no brand detected are named in the
+  warning.
+- **`extract`'s `include_html` takes `{"type": "sanitized"}`** for the HTML
+  without scripts and script-related content such as inline event handlers.
+  `{}` still means `raw`, the HTML as fetched. Over HTTP, both types are held
+  to one URL per call and one call at a time per server.
+- **`place_search` takes `places.mode` and `places.sort`.** `sort: "distance"`
+  lists the nearest places first and needs `latitude` and `longitude`; without
+  them the call is refused before it reaches the API.
+
 ## [0.12.1] — 2026-12-18
 
 ### Added

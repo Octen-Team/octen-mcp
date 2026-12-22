@@ -240,7 +240,7 @@ test("enum values match the published API reference", () => {
     [extractTool, "format", ["markdown", "text"]],
     [extractTool, "mode", ["standard", "advanced", "auto"]],
     [extractTool, "include_links.scope", ["prefer_internal", "prefer_external"]],
-    [extractTool, "include_html.type", ["raw"]],
+    [extractTool, "include_html.type", ["raw", "sanitized"]],
     [imageSearchTool, "safesearch", ["off", "strict"]],
     [videoSearchTool, "safesearch", ["off", "strict"]],
     // Shared out of search's schema rather than restated, so these assert the
@@ -255,6 +255,8 @@ test("enum values match the published API reference", () => {
     [placeSearchTool, "web_search.time_basis", ["auto", "published", "crawled"]],
     [placeSearchTool, "web_search.time_range", ["day", "week", "month", "year", "d", "w", "m", "y"]],
     [placeSearchTool, "user_location.type", ["approximate"]],
+    [placeSearchTool, "places.mode", ["standard", "lite"]],
+    [placeSearchTool, "places.sort", ["relevance", "distance"]],
     [pulseSearchTool, "mode", ["lite", "standard"]],
     [pulseSearchTool, "safesearch", ["off", "strict"]],
     [searchTool, "result_type", ["standard", "dynamic"]],
@@ -307,7 +309,7 @@ const DOCUMENTED_PARAMS = {
   search_agent_result: ["task_id"],
   extract: ["urls", "query", "max_age_seconds", "format", "timeout",
             "include_images", "include_videos", "include_audio", "mode", "include_links",
-            "include_html"],
+            "include_html", "include_brand"],
   premier_search: ["query", "result_type", "count", "include_domains", "exclude_domains",
                    "include_text", "exclude_text", "time_basis", "time_range",
                    "start_time", "end_time", "language", "highlight", "full_content",
@@ -398,9 +400,9 @@ test("design_search's two groups declare exactly what the reference documents", 
 
 test("place_search's groups declare exactly what the reference documents", () => {
   // `places.max_reviews` is accepted upstream but not documented, so it is not offered.
-  // Reference: docs.octen.ai/api-reference/place-search — verified 2026-12-07.
+  // Reference: docs.octen.ai/api-reference/place-search — verified 2026-12-22.
   const groups = {
-    places: ["count"],
+    places: ["count", "mode", "sort"],
     web_search: ["enable", "count", "highlight", "full_content", "include_domains",
                  "exclude_domains", "language", "time_basis", "time_range",
                  "start_time", "end_time"],

@@ -240,6 +240,28 @@ test("broad_search: search_options omitted when no per-sub-query options set", a
   assert.equal("search_options" in captured.body, false);
 });
 
+// /broad-search defaults both to 10; the schema states them and the request leaves them out.
+test("broad_search: `max_queries` and `count` default to 10 in the schema and are not sent when omitted", async () => {
+  const { max_queries, count } = broadSearchTool.inputSchema.properties;
+  assert.equal(max_queries.default, 10);
+  assert.match(max_queries.description, /Default 10\./);
+  assert.equal(count.default, 10);
+  assert.equal(count.description, "Number of results to return (1-100). Default 10.");
+
+  const captured = captureFetch({ code: 0, data: { search_results: [], queries: [] } });
+  await handleBroadSearch({ query: "ev charging networks" });
+  assert.deepEqual(captured.body, { query: "ev charging networks" });
+});
+
+test("the `count` default of the other search tools stays 5", async () => {
+  const { premierSearchTool } = await import("../dist/premierSearch.js");
+  for (const tool of [searchTool, premierSearchTool, newsSearchTool]) {
+    const { count } = tool.inputSchema.properties;
+    assert.equal(count.default, 5, tool.name);
+    assert.match(count.description, /Default 5\./, tool.name);
+  }
+});
+
 // ---- Media fields in the rendered result -------------------------------------
 //
 // `include_images` costs the caller an upstream fetch and

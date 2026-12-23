@@ -686,9 +686,9 @@ highlights, full content and images at roughly twice the latency.
 | Parameter | Type | Required | Limits | Default |
 |---|---|---|---|---|
 | `query` | string | yes | 1–500 chars |  |
-| `max_queries` | integer |  | 1–30 | `5` |
+| `max_queries` | integer |  | 1–30 | `10` |
 | `result_type` | string |  | `standard` / `dynamic` | `"standard"` |
-| `count` | integer |  | 1–100 | `5` |
+| `count` | integer |  | 1–100 | `10` |
 | `include_domains` | array |  | ≤1200 items; each ≤60 |  |
 | `exclude_domains` | array |  | ≤1200 items; each ≤60 |  |
 | `include_text` | array |  | ≤5 items; each ≤30 |  |

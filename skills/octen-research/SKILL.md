@@ -39,21 +39,17 @@ windows (`day` / `week` / `month` / `year`) is exactly what was asked for.
 One `broad_search` with the **whole** question. Do not pre-split it into
 sub-queries; decomposition is what the tool does.
 
-Set `max_queries` to the scope:
-
-| Scope | `max_queries` |
-|--|--|
-| Focused comparison, 2–3 entities | 3–5 |
-| Multi-facet research | 5–10 |
-| Landscape scan | 10–20 |
-| Exhaustive survey | 20–30 |
+`max_queries` is an upper bound on the number of sub-queries (default 10), not a
+target. The number actually run depends on how many separate pieces of information
+the question needs.
 
 For a question about recent events, reach for `news_search` instead. Narrow with
 `include_domains` when the credible sources are known (`arxiv.org`, a vendor's
 docs domain), and `exclude_domains` to drop content farms.
 
-Results come back grouped per sub-query and are **not deduplicated** — the same
-URL can appear under several sub-queries. Dedupe by URL before counting anything.
+Results are grouped by sub-query. A page returned by several sub-queries appears
+only in the first group that returned it, so a group can hold fewer results than
+`count`, or none.
 
 ## Step 2 — filter before you read
 
@@ -95,8 +91,7 @@ the fan-out and the final synthesis in one place — only the reading paralleliz
 | Mistake | Do this instead |
 |--|--|
 | Re-running `broad_search` when results disappoint | Targeted `search` / `extract` on the specific gap |
-| Pre-splitting the question into sub-queries | Pass the whole question, raise `max_queries` |
-| Counting results without deduping | Dedupe by URL first — results are grouped, not deduplicated |
+| Pre-splitting the question into sub-queries | Pass the whole question |
 | Citing search snippets as evidence | `extract` the page and cite what you read |
 | `extract`-ing every hit | Filter on highlights first; extract the few that matter |
 | Relative dates passed through unresolved | Compute explicit dates, pass `start_time` / `end_time` |

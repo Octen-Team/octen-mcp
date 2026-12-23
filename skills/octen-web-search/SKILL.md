@@ -57,15 +57,16 @@ elsewhere. Don't silently fall back to a built-in search.
 
 ### Prefer `search` over `broad_search`
 
-`broad_search` runs `max_queries` concurrent searches — roughly Nx the cost and
+`broad_search` runs up to `max_queries` concurrent searches — roughly Nx the cost and
 notably higher latency. **When in doubt, use `search`.**
 
 - A straight **A-vs-B** comparison of two known entities → **two** `search` calls,
   not one `broad_search`. Cheaper and more controllable.
 - A **disappointing** `search` is not a reason to escalate to `broad_search`.
   Follow up with a targeted `search` or an `extract` on the specific gap.
-- `max_queries` guide: **3–5** focused comparison · **5–10** multi-facet research ·
-  **10–20** landscape scan · **20–30** exhaustive survey.
+- `max_queries` is an upper bound on the number of sub-queries (default 10), not a
+  target. The number actually run depends on how many separate pieces of information
+  the question needs.
 
 ### The Beta tool fails closed
 
@@ -88,7 +89,7 @@ is a useless query; rewrite it to name the entities. Do **not** pre-split a
 page in full? Follow with `extract` on the top URL.
 
 **Compare vendors / pricing.** "Compare pricing across the major cloud GPU
-providers." → `broad_search`, `max_queries` 3–5. Only two named products? Two
+providers." → `broad_search`. Only two named products? Two
 `search` calls instead.
 
 **Read a specific page.** User pastes a URL, or "summarize this article: <url>" →
@@ -109,5 +110,5 @@ see the **octen-research** skill, which runs the fan-out-then-ground pipeline.
 | Calling `broad_search` because the first `search` was weak | Targeted follow-up `search` or `extract` on the gap |
 | Looping `news_search` for a multi-angle news question | One `broad_search` |
 | Passing a query with unresolved pronouns | Rewrite naming the entities first |
-| Pre-splitting a question into sub-queries for `broad_search` | Pass the whole question; raise `max_queries` |
+| Pre-splitting a question into sub-queries for `broad_search` | Pass the whole question |
 | Falling back to built-in web search on an auth error | Say the connection needs authorising, and where to do it |

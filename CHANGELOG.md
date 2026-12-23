@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.3] — 2026-12-23
+
+### Changed
+
+- **`broad_search` follows the Broad Search API's current defaults.** Broad Search
+  now decides how many sub-queries to run based on what the question needs, up to
+  10 by default (previously 5). It returns up to 10 results per sub-query by
+  default (previously 5), and pages found by several sub-queries are no longer
+  repeated. To keep the previous limits, set `max_queries` and `count` to 5. The
+  tool schema, tool description, README and bundled skills now say so. The tool
+  still sends neither value unless the caller passes it.
+
 ## [0.12.2] — 2026-12-22
 
 ### Added

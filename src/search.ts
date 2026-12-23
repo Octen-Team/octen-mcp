@@ -25,8 +25,7 @@ const API_KEY = process.env.OCTEN_API_KEY;
  */
 const SEARCH_TIMEOUT_SEC = 30;
 /**
- * Broad search fans out server-side into up to `max_queries` sub-searches, and
- * the tool itself recommends 20-30 for an exhaustive survey. Before 0.4.0 an
+ * Broad search fans out server-side into up to `max_queries` sub-searches. Before 0.4.0 an
  * omitted `timeout` meant no client deadline at all, so such a call had undici's
  * 300s to finish; capping it at the 60s the `timeout` parameter allowed would
  * have failed calls that used to succeed, with no way for the caller to ask for
@@ -363,7 +362,7 @@ export async function handleSearch(rawArgs: Record<string, unknown>, ctx?: Handl
  * `broad_search` tool — wraps Octen Broad Search (POST /broad-search).
  *
  * Decomposes the query into up to `max_queries` related sub-queries, runs them
- * concurrently, and returns results grouped per sub-query (not deduplicated).
+ * concurrently, and returns results grouped by sub-query and deduplicated across groups.
  * Params are flattened: the same per-result options as `search` plus
  * `max_queries`; the handler nests the search options under `search_options`
  * before POSTing.
@@ -402,13 +401,11 @@ DO NOT USE for anything another tool answers directly — fanning out costs Nx a
   - reading a page you already have the URL for → use \`extract\`
   - a straight A-vs-B comparison of two known entities → two targeted \`search\` calls are cheaper and more controllable
 
-COST: fans out into \`max_queries\` concurrent searches — roughly Nx the cost and notably higher latency than a single \`search\`. When in doubt, prefer \`search\`.
+COST: fans out into up to \`max_queries\` concurrent searches — roughly Nx the cost and notably higher latency than a single \`search\`. When in doubt, prefer \`search\`.
 
-QUERY: pass one natural-language question (max 500 chars). Resolve pronouns and references from the conversation first — "how does it compare to the other one" is a useless query. Do NOT pre-split into sub-queries; that is this tool's job. For broader coverage raise \`max_queries\` rather than calling repeatedly. Per-sub-query options (count, \`language\` filter, domain / text filters, time window, highlight / full_content, media) match \`search\` and apply to every sub-query.
+QUERY: pass one natural-language question (max 500 chars). Resolve pronouns and references from the conversation first — "how does it compare to the other one" is a useless query. Do NOT pre-split into sub-queries; that is this tool's job. Per-sub-query options (count, \`language\` filter, domain / text filters, time window, highlight / full_content, media) match \`search\` and apply to every sub-query, except that \`count\` defaults to 10.
 
-RESULTS are grouped per sub-query and NOT deduplicated — the same URL may appear under several sub-queries.
-
-max_queries: 3-5 focused comparison (2-3 entities) | 5-10 multi-facet research | 10-20 landscape scan | 20-30 exhaustive survey
+RESULTS are grouped by sub-query. A page returned by several sub-queries appears only in the first group that returned it, so a group can hold fewer results than \`count\`, or none.
 
 For a single focused lookup use \`search\`; to read a specific page use \`extract\`. Reach for this one only when no single tool above covers the question.
 
@@ -421,12 +418,17 @@ keywords: web search, search the web, look up, find information, research, compa
         type: "integer",
         minimum: 1,
         maximum: 30,
-        default: 5,
+        default: 10,
         description:
-          "Upper bound on the number of sub-queries generated (1-30). Default 5 — " +
-          "raise toward 30 for surveys / deeper research, lower for a tighter search.",
+          "Upper bound on the number of sub-queries, not a target (1-30). Default 10. " +
+          "The number actually run depends on how many separate pieces of information the question needs.",
       },
       ...broadOptionProperties,
+      count: {
+        ...broadOptionProperties.count,
+        default: 10,
+        description: "Number of results to return (1-100). Default 10.",
+      },
       timeout: {
         type: "integer",
         minimum: 1,

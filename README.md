@@ -388,7 +388,7 @@ request; it is the one an engineer can look up.
 | `place_search` | Place cards (address, coordinates, phone, hours, status, rating) around a point or in a named area; web pages about them are opt-in | "near me", local lookup, opening hours, contact details |
 | `pulse_search` | Predicted destinations — titles and URLs in ~10ms, or page content in `standard` mode. No filters, no freshness | reaching known docs, help pages, a site you could name |
 | `broad_search` | Decompose a query into up to `max_queries` sub-queries, search concurrently, return grouped results (same per-sub-query options as `search`, including the `language` filter) | research-style, multi-angle coverage |
-| `extract` | Fetch 1-20 URLs and return clean content, labels, and optional highlights | summarization, RAG, fact lookup |
+| `extract` | Fetch 1-20 URLs and return clean content, labels, and optionally highlights, the page's HTML and the site's brand (logo, colors, fonts) | summarization, RAG, fact lookup |
 | `image_search` | Search the web for images by text query (optional reference `image_url`) | finding pictures, photos, visual references |
 | `design_search` | Screenshots of real web pages, page sections, app screens and slides, each with its design values (colours, fonts, sizes) and, for page sections, the HTML; web pages on the same query alongside | building or restyling a UI or a deck from real references |
 | `video_search` | _In Beta — contact us for beta access._ Search the web for videos by text query | finding videos, clips, footage |
@@ -645,7 +645,7 @@ their first 40 rows, and each filing's facts stop at 4,000 characters. With
 | `longitude` | number |  | −180–180, WGS84; needs `latitude` |  |
 | `radius` | integer |  | 1–50000 m; needs both coordinates |  |
 | `user_location` | object |  | `type` (`approximate`), `city`, `region`, `country`, `timezone` |  |
-| `places` | object |  | `count` 1–20 |  |
+| `places` | object |  | `count` 1–20, `mode` (`standard` / `lite`), `sort` (`relevance` / `distance`) | omitted (API uses `standard` and `relevance`) |
 | `web_search` | object |  | see below | off |
 | `timeout` | integer |  | 1–60 | `30` |
 
@@ -656,8 +656,9 @@ their first 40 rows, and each filing's facts stop at 4,000 characters. With
 
 The places are the answer here and the pages cost context, which is why
 `web_search` is off unless asked for. Pass a coordinate pair to get a
-`distance` on every card; `user_location` is the fallback when only the city
-is known, and returns no distances.
+`distance` on every card, and add `places.sort: "distance"` to list the nearest
+first; without the pair that call is refused. `user_location` is the fallback
+when only the city is known, and returns no distances.
 
 #### `pulse_search`
 
@@ -727,7 +728,8 @@ result.
 | `include_audio` | boolean |  |  | `false` |
 | `mode` | string |  | `standard` / `advanced` / `auto` | omitted (API uses `standard`) |
 | `include_links` | object |  | `scope` (`prefer_internal` / `prefer_external`), `max_links` (1–1000) | `{}` → `prefer_internal`, `200` |
-| `include_html` | object |  | `type` (`raw`) | omitted (no HTML) |
+| `include_html` | object |  | `type` (`raw` / `sanitized`) | omitted (no HTML); `{}` → `raw` |
+| `include_brand` | boolean |  |  | `false` |
 
 Choosing `mode`:
 
@@ -746,16 +748,27 @@ of `standard`; `auto` bills each URL at the mode it used. With `advanced` or
 the meta line's `billed:` counts come from `meta.usage.successful_by_mode`,
 which is authoritative for billing.
 
-`include_html: {}` returns each page's raw HTML as fetched, on successful
-results for HTML pages only; each page's HTML is at most 10MB, and longer HTML
-is truncated from the end. Text output appends it as the last section of each
+`include_html` returns each page's HTML, on successful results for HTML pages
+only: as fetched with `{}` or `{"type": "raw"}`, or without scripts and
+script-related content such as inline event handlers with
+`{"type": "sanitized"}`. Each page's HTML is at most 10MB, and longer HTML is
+truncated from the end. Text output appends it as the last section of each
 result, in a fenced code block, without shortening it, so a single page can run
 to hundreds of thousands of characters; clients that cap tool output may save
 it to a file or cut it. JSON output (`?output=json`) returns the API's response
-as is. The tool accepts only `{}` or `{"type": "raw"}`: `true`, a `null` type
-and unknown keys are refused. Over HTTP, an `include_html` call takes one URL
-(call `extract` once per URL), and a server handles one such call at a time;
-another one waits up to 20 seconds, then fails with a message to retry.
+as is. `true`, a `null` type and unknown keys are refused. Over HTTP, an
+`include_html` call takes one URL (call `extract` once per URL), and a server
+handles one such call at a time; another one waits up to 20 seconds, then fails
+with a message to retry.
+
+`include_brand: true` (the API's `include_brand: {}`) returns the brand detected
+on each page: `name`, `logo`, `colors`, `fonts`, `color_scheme` (`light` or
+`dark`) and a `confidence`. It is not billed separately. Detection can take
+longer, so raise `timeout` (e.g. 60), above all with many URLs. A page with no
+brand, or whose detection failed, still returns its content, and the meta line's
+`warning` names it. Text output adds the brand before the content, as one line
+of JSON in which a string over 10,000 characters (a large inline logo) is
+replaced by its length; JSON output returns it whole.
 
 #### `image_search`
 

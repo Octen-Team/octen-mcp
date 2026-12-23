@@ -46,6 +46,23 @@ test("HTTP: default, toolsets and their union with tools", async () => {
 });
 
 // A billed submit with no way to read the answer back would invite a second submit.
+test("HTTP: no search tool takes an object parameter that declares no properties", async () => {
+  // Some clients handle such a parameter badly, and the whole tool with it. The other groups have a few free-form ones.
+  const srv = await startHttp();
+  try {
+    const { tools } = (await post(srv.port, "?toolsets=search", { jsonrpc: "2.0", id: 1, method: "tools/list" })).msg.result;
+    assert.ok(tools.length > 0);
+    const found = [];
+    const walk = (schema, at) => {
+      if (schema?.type === "object" && Object.keys(schema.properties ?? {}).length === 0) found.push(at);
+      for (const [name, sub] of Object.entries(schema?.properties ?? {})) walk(sub, `${at}.${name}`);
+      if (schema?.items) walk(schema.items, `${at}[]`);
+    };
+    for (const tool of tools) walk(tool.inputSchema, tool.name);
+    assert.deepEqual(found, []);
+  } finally { srv.stop(); }
+});
+
 test("HTTP: naming search_agent also serves search_agent_result", async () => {
   const srv = await startHttp({ OCTEN_MCP_CONFIRM_SECRET: SECRET });
   try {

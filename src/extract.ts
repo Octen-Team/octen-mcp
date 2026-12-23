@@ -6,7 +6,6 @@
  *  - query-driven highlights (returns the most relevant snippet per URL)
  *  - page_structure ({primary, secondary}) — typology of the page itself
  *  - category ({primary, secondary})       — topical classification
- * None of these are in Firecrawl / Exa / Tavily today.
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { requestJson, OctenHttpError, bodyReadFailure, missingKeyMessage, nonEnvelopeFailure, type HandlerContext } from "./http.js";
@@ -32,6 +31,9 @@ const EXTRACT_ADVANCED_CLIENT_HEADROOM_SEC = 120;
 const EXTRACT_CLIENT_TIMEOUT_CAP_SEC = 180;
 const EXTRACT_MAX_LINKS_MIN = 1;
 const EXTRACT_MAX_LINKS_MAX = 1000;
+const HTML_TYPES = ["raw", "sanitized"];
+/** An inline logo is a data URI of any size; a longer string is described, not printed. */
+const BRAND_STRING_MAX_CHARS = 10_000;
 
 /** Tool advertisement — clients see this in the list-tools response. */
 export const extractTool: Tool = {
@@ -47,13 +49,13 @@ export const extractTool: Tool = {
     destructiveHint: false,
   },
   description:
-    `Read one or more web pages by URL and return clean, LLM-ready content (markdown or text). By default (no \`query\`) it returns each page's full content — this is what you want in almost all cases. Only pass \`query\` when the user explicitly asks to fetch relevance-ranked snippets for a specific topic; doing so returns highlights INSTEAD of the full body, so the content will be partial. Every result also includes a \`category\` (topical) and \`page_structure\` (typology) classification. Bare hosts like 'octen.ai' are auto-normalized to https. Cached when fresh.
+    `Read one or more web pages by URL and return clean, LLM-ready content (markdown or text). By default (no \`query\`) it returns each page's full content — this is what you want in almost all cases. Only pass \`query\` when the user explicitly asks to fetch relevance-ranked snippets for a specific topic; doing so returns highlights INSTEAD of the full body, so the content will be partial. Every result also includes a \`category\` (topical) and \`page_structure\` (typology) classification. Set \`include_brand\` to also get the site's brand: name, logo, colors and fonts. Bare hosts like 'octen.ai' are auto-normalized to https. Cached when fresh.
 
 Pick \`mode\` by how hard the URLs are: ordinary sites → standard (or omit), known hard sites → advanced, mixed/unsure → auto. If a standard result failed or came back empty/skeletal, retry just those URLs with mode "advanced".
 
 Use this when you already have the URL(s). To find pages first, use \`search\` or \`broad_search\`.
 
-keywords: read page, fetch url, scrape, page content, article text, parse webpage, extract, read article, url content, open link`,
+keywords: read page, fetch url, scrape, page content, article text, parse webpage, extract, read article, url content, open link, brand logo, brand colors, brand fonts`,
   inputSchema: {
     type: "object",
     properties: {
@@ -139,13 +141,29 @@ keywords: read page, fetch url, scrape, page content, article text, parse webpag
       include_html: {
         type: "object",
         description:
-          "Pass `{}` to also return each page's raw HTML as fetched; omit it otherwise. " +
+          "Pass an object to also return each page's HTML: `{}` for the HTML as fetched, " +
+          "`{\"type\": \"sanitized\"}` for it without scripts (smaller). Omit it otherwise. " +
           "Present only on successful results for HTML pages; at most 10MB per page, longer HTML is truncated from the end. " +
           "Use it only when you need the page source (markup, CSS class names, meta tags, embedded data): " +
           "it can be very large, and `full_content` already has the page text.",
         properties: {
-          type: { type: "string", enum: ["raw"], description: "raw: the HTML as fetched. The only value." },
+          type: {
+            type: "string",
+            enum: HTML_TYPES,
+            description:
+              "raw (default): the HTML as fetched, including scripts and the data inside them. " +
+              "sanitized: scripts and script-related content such as inline event handlers removed, everything else kept.",
+          },
         },
+      },
+      // A switch here, sent as the API's `{}`: it has no options, and some clients
+      // handle an object parameter without `properties` badly.
+      include_brand: {
+        type: "boolean",
+        default: false,
+        description:
+          "Return the brand detected on each page: name, logo, colors, fonts and light or dark color scheme. " +
+          "Detection can take longer, so raise `timeout` (e.g. 60). Pages with no brand detected are named in the warning.",
       },
     },
     required: ["urls"],
@@ -163,7 +181,8 @@ interface ExtractArgs {
   include_audio?: boolean;
   mode?: "standard" | "advanced" | "auto";
   include_links?: { scope?: "prefer_internal" | "prefer_external"; max_links?: number };
-  include_html?: { type?: "raw" };
+  include_html?: { type?: "raw" | "sanitized" };
+  include_brand?: boolean;
 }
 
 /** Handler — POSTs to Octen Extract and reshapes the response for the LLM. */
@@ -193,8 +212,11 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
   // Same reason as `include_links`: covers direct callers that skip the schema validator.
   const html = args.include_html as unknown;
   if (html !== undefined && (html === null || typeof html !== "object" || Array.isArray(html) ||
-      ("type" in html && (html as { type: unknown }).type !== "raw"))) {
-    return errorResult(`\`include_html\` must be an object whose \`type\`, if given, is "raw" (\`{}\` works), got ${JSON.stringify(html)}`);
+      ("type" in html && !HTML_TYPES.includes((html as { type: unknown }).type as string)))) {
+    return errorResult(`\`include_html\` must be an object whose \`type\`, if given, is "raw" or "sanitized" (\`{}\` means raw), got ${JSON.stringify(html)}`);
+  }
+  if (args.include_brand !== undefined && typeof args.include_brand !== "boolean") {
+    return errorResult(`\`include_brand\` must be true or false, got ${JSON.stringify(args.include_brand)}`);
   }
   // A 10 MB page adds about 300 MB at peak in this process; several in one response can exhaust the heap.
   if (html !== undefined && ctx?.transport === "http" && Array.isArray(args.urls) && args.urls.length > 1) {
@@ -223,6 +245,7 @@ export async function handleExtract(rawArgs: Record<string, unknown>, ctx?: Hand
   if (args.mode !== undefined)            body.mode = args.mode;
   if (args.include_links !== undefined)   body.include_links = args.include_links;
   if (args.include_html !== undefined)    body.include_html = args.include_html;
+  if (args.include_brand)                 body.include_brand = {};
 
   if (args.include_html === undefined || ctx?.transport !== "http") return dispatch(args, body, apiKey, ctx);
   const send = ctx.sendProgress;
@@ -349,6 +372,7 @@ function formatResult(r: any, idx: number, total: number): string {
   lines.push(...formatMediaList("Images", r.images));
   lines.push(...formatMediaList("Videos", r.videos));
   lines.push(...formatMediaList("Audio", r.audio));
+  lines.push(...formatBrand(r.brand));
 
   // Content body: highlights (if query supplied) take precedence, else full_content.
   if (Array.isArray(r.highlights) && r.highlights.length) {
@@ -361,6 +385,14 @@ function formatResult(r: any, idx: number, total: number): string {
   lines.push(...formatHtml(r.html));
 
   return lines.join("\n");
+}
+
+/** `brand` as the API returned it, on one line: JSON escapes line breaks, so page text cannot forge a result. */
+function formatBrand(brand: unknown): string[] {
+  if (typeof brand !== "object" || brand === null || Array.isArray(brand) || Object.keys(brand).length === 0) return [];
+  const json = JSON.stringify(brand, (_key, v) =>
+    typeof v === "string" && v.length > BRAND_STRING_MAX_CHARS ? `(${v.length} characters, not shown)` : v);
+  return [`\n### Brand\n${json}`];
 }
 
 /** `html.content` verbatim in a fenced block; no MCP-side cap, the API already limits it. */

@@ -164,6 +164,34 @@ not `mcpServers`, and the explicit `type`:
 }
 ```
 
+Copilot sessions in VS Code read this file directly only on the Local harness.
+For the Copilot harness, see **GitHub Copilot** below.
+
+**GitHub Copilot** — with Copilot CLI:
+
+```bash
+copilot mcp add --transport http octen https://mcp.octen.ai/mcp --header "x-api-key: your-key-here"
+```
+
+This writes the server to `~/.copilot/mcp-config.json`, which the Copilot harness
+in VS Code also reads. To add it by hand, note `mcpServers`, not `servers`:
+
+```json
+{
+  "mcpServers": {
+    "octen": {
+      "type": "http",
+      "url": "https://mcp.octen.ai/mcp",
+      "headers": { "x-api-key": "your-key-here" },
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+To sign in instead of using a key, leave out the header, then run
+`/mcp auth octen` in Copilot CLI.
+
 **Codex**
 
 ```bash
@@ -226,7 +254,33 @@ than from your machine, so a self-hosted deployment has to be reachable from
 the public internet for this to work at all; a private one wants the bridge
 below.
 
-**Zed, Warp, Raycast, and Cline** all connect to a remote server directly —
+**Cline** — `type` must be `streamableHttp`. Without it, Cline uses the legacy SSE
+transport, which this server does not support:
+
+```json
+{
+  "mcpServers": {
+    "octen": {
+      "type": "streamableHttp",
+      "url": "https://mcp.octen.ai/mcp",
+      "headers": { "x-api-key": "your-key-here" }
+    }
+  }
+}
+```
+
+In the Cline extension, open **MCP Servers → Configure → Configure MCP Servers**
+and paste it there. With Cline CLI, one command does the same:
+
+```bash
+cline mcp add octen https://mcp.octen.ai/mcp --transport http --header "x-api-key: your-key-here" --yes
+```
+
+To sign in instead of using a key, leave out the header. Then click
+**Authenticate** on the server in the extension, or run `cline mcp` and choose
+**Authorize OAuth** in Cline CLI.
+
+**Zed, Warp, and Raycast** all connect to a remote server directly —
 point them at the endpoint and sign in. Raycast's HTTP transport offers an
 OAuth type of *Dynamic*, which is the one to pick: this server supports dynamic
 client registration, so there is no client ID to arrange.
@@ -343,9 +397,11 @@ are unchanged.
 - **Claude Desktop**: `~/Library/Application\ Support/Claude/claude_desktop_config.json` — only needed for a local (stdio) install; the hosted endpoint is added as a connector instead
 - **Cursor**: `~/.cursor/mcp.json`
 - **VS Code workspace**: `.vscode/mcp.json` (use `servers` instead of `mcpServers`)
+- **GitHub Copilot**: `~/.copilot/mcp-config.json`
 - **Windsurf**: `~/.codeium/windsurf/mcp_config.json`
 - **Gemini CLI**: `~/.gemini/settings.json`
-- **Cline / other clients**: paste it into that client's MCP settings
+- **Cline**: `~/.cline/data/settings/cline_mcp_settings.json` for Cline CLI, or **Configure MCP Servers** in the extension
+- **Other clients**: paste it into that client's MCP settings
 
 ## Troubleshooting
 

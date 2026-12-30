@@ -164,8 +164,8 @@ not `mcpServers`, and the explicit `type`:
 }
 ```
 
-GitHub Copilot in VS Code has its own configuration file: see **GitHub Copilot**
-below.
+Copilot sessions in VS Code read this file directly only on the Local harness.
+For the Copilot harness, see **GitHub Copilot** below.
 
 **GitHub Copilot** — with Copilot CLI:
 
@@ -173,8 +173,8 @@ below.
 copilot mcp add --transport http octen https://mcp.octen.ai/mcp --header "x-api-key: your-key-here"
 ```
 
-This writes the server to `~/.copilot/mcp-config.json`, which Copilot in VS Code
-also uses. To add it by hand, note `mcpServers`, not `servers`:
+This writes the server to `~/.copilot/mcp-config.json`, which the Copilot harness
+in VS Code also reads. To add it by hand, note `mcpServers`, not `servers`:
 
 ```json
 {
